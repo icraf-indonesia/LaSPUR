@@ -1,5 +1,5 @@
 ---
-title: "PADU-SE (Keterpaduan Sosial & Ekonomi)"
+title: "PADU-AKS (Aksesibilitas Sosial-Ekonomi)"
 execute:
   echo: false
   warning: false
@@ -10,9 +10,9 @@ execute:
 source("R/utils.R")
 ```
 
-Analisis **PADU-SE** (Keterpaduan Sosial-Ekonomi) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan wilayah berbasis keterjangkauan infrastruktur dan layanan publik pendukung kegiatan sosial-ekonomi terhadap alokasi ruang pada Peta Indeks SERASI.
+Analisis **PADU-AKS** (Keterpaduan Sosial-Ekonomi) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan wilayah berbasis keterjangkauan infrastruktur dan layanan publik pendukung kegiatan sosial-ekonomi terhadap alokasi ruang pada Peta Indeks SERASI.
 
-Perhitungan indeks PADU-SE mengevaluasi satu atau lebih layer peta jarak ke infrastruktur (seperti sekolah, fasilitas kesehatan, pasar, atau jaringan jalan) berbasis fungsi peluruhan jarak linier berbatas (*Bounded Linear Distance Decay*).
+Perhitungan indeks PADU-AKS mengevaluasi satu atau lebih layer peta jarak ke infrastruktur (seperti sekolah, fasilitas kesehatan, pasar, atau jaringan jalan) berbasis fungsi peluruhan jarak linier berbatas (*Bounded Linear Distance Decay*).
 
 # Struktur Metodologi & Formula
 
@@ -21,8 +21,8 @@ Untuk setiap layer infrastruktur $i \in \{1, \dots, N\}$ ($N \ge 1$) yang dimasu
 $$\text{acc}_i = \max\left(0, 1 - \min\left(\frac{\bar{d}_i}{d_{\max, i}}, 1\right)\right)$$
 Jika $\bar{d}_i$ bernilai `NA` atau negatif (nodata), $\text{acc}_i$ bernilai `NA`.
 
-### 2. Indeks PADU-SE Komposit Final (`idx_padu_se`)
-Nilai akhir indeks PADU-SE merupakan rata-rata aritmatika seluruh skor aksesibilitas infrastruktur (`na.rm = FALSE`):
+### 2. Indeks PADU-AKS Komposit Final (`idx_padu_aks`)
+Nilai akhir indeks PADU-AKS merupakan rata-rata aritmatika seluruh skor aksesibilitas infrastruktur (`na.rm = FALSE`):
 $$\text{idx\_padu\_se} = \frac{1}{N} \sum_{i=1}^N \text{acc}_i$$
 
 ------------------------------------------------------------------------
@@ -68,11 +68,11 @@ Setiap peta dilengkapi parameter Ambang Batas Keterjangkauan ($d_{\max}$ dalam m
 
 # Skema Data Output
 
-Hasil analisis PADU-SE diekspor ke direktori output dalam format **GeoPackage (`idx_padu_se.gpkg`)** dan **Spreadsheet Excel (`idx_padu_se.xlsx`)** dengan atribut:
+Hasil analisis PADU-AKS diekspor ke direktori output dalam format **GeoPackage (`idx_padu_aks.gpkg`)** dan **Spreadsheet Excel (`idx_padu_aks.xlsx`)** dengan atribut:
 
 - `id_pu`: Identifikasi unik unit perencanaan
 - `dist_<nama>`: Jarak rata-rata fisik dalam satuan meter ke infrastruktur tertentu
 - `acc_<nama>`: Skor keterjangkauan ternormalisasi (`0`–`1`) ke infrastruktur tertentu
-- `idx_padu_se`: Nilai indeks keterpaduan sosial-ekonomi akhir
+- `idx_padu_aks`: Nilai indeks keterpaduan sosial-ekonomi akhir
 
-Peta visual hasil analisis disimpan dalam folder `log/` (`idx_padu_se.png`).
+Peta visual hasil analisis disimpan dalam folder `log/` (`idx_padu_aks.png`).

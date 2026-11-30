@@ -62,18 +62,18 @@ coral_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v
 seagrass_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-KH/padang_lamun_sulteng_v1.shp"
 mangrove_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-KH/hutan_mangrove_sulteng_v1.shp"
 
-# PADU-RTp input data
-industry_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-RTp/kawasan_peruntukan_industri_sulteng_v1.shp"
-industry_euc_dist_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-RTp/jarak_ke_industri_sulteng_v1a.tif"
-pelayaran_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-RTp/alur_pelayaran_sulteng_v1.shp"
-pelayaran_euc_dist_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-RTp/jarak_ke_alur_pelayaran_sulteng_v1a.tif"
+# PADU-RTm input data
+industry_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-RTm/kawasan_peruntukan_industri_sulteng_v1.shp"
+industry_euc_dist_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-RTm/jarak_ke_industri_sulteng_v1a.tif"
+pelayaran_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-RTm/alur_pelayaran_sulteng_v1.shp"
+pelayaran_euc_dist_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-RTm/jarak_ke_alur_pelayaran_sulteng_v1a.tif"
 
-# PADU-SE input data
-ntl_map_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-SE/night_time_lights_sulteng_2023_100m_VIIRS_v1.tif"
-popdens_map_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-SE/population_density_sulteng_2025_100m_Worldpop_v1.tif"
+# PADU-AKS input data
+ntl_map_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-AKS/night_time_lights_sulteng_2023_100m_VIIRS_v1.tif"
+popdens_map_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/03_Raster/PADU-AKS/population_density_sulteng_2025_100m_Worldpop_v1.tif"
 
-# PADU-KI input data
-disaster_risk_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-KI/kerawanan_bencana_sulteng_v1.shp"
+# PADU-KB input data
+disaster_risk_vect_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/01_Vektor/PADU-KB/kerawanan_bencana_sulteng_v1.shp"
 
 # Parameterization
 padu_idx_weight_path <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Data/v1/02_Tabular/Step 1 (Tumpang Tindih)/tabel_acuan_bobot_PADU.xlsx"
@@ -435,13 +435,13 @@ idx_padu_kh <- as_tibble(idx_padu_kh_map %>% st_drop_geometry())
 plot(idx_padu_kh_map["idx_padu_kh"], border = 1)
 ```
 
-## Tahap 3.5. Analisis indeks PADU-RTp
+## Tahap 3.5. Analisis indeks PADU-RTm
 
-Analisis PADU-RTp (Risiko dan Tekanan) menggambarkan bagaimana tekanan aktivitas manusia (industri, tambak, pariwisata) berdampak terhadap bentang lahan darat dan laut di sekitarnya.
+Analisis PADU-RTm (Risiko dan Tekanan Kegiatan) menggambarkan bagaimana tekanan aktivitas manusia (industri, tambak, pariwisata) berdampak terhadap bentang lahan darat dan laut di sekitarnya.
 
 ### Tahap 3.5.1. Memuat data industri dan alur pelayaran
 
-```{r prepare-distance-map-padu-rtp}
+```{r prepare-distance-map-padu-rtm}
 #| error: true
 #| warning: false
 #| message: false
@@ -459,29 +459,29 @@ industry_euc_dist <- rast(industry_euc_dist_path)
 pelayaran_euc_dist <- rast(pelayaran_euc_dist_path)
 ```
 
-### Tahap 3.5.2. Perhitungan indeks PADU-RTp
+### Tahap 3.5.2. Perhitungan indeks PADU-RTm
 
-```{r calculate-padu-rtp}
+```{r calculate-padu-rtm}
 #| error: true
 #| warning: false
 #| message: false
 #| include: true
 
-padu_rtp <- calculate_padu_rtp(
+padu_rtm <- calculate_padu_rtm(
   idx_serasi_map      = idx_serasi_map,
   industry_euc_dist   = industry_euc_dist,
   pelayaran_euc_dist  = pelayaran_euc_dist
 )
 
-idx_padu_rtp_map <- padu_rtp$idx_padu_rtp_map 
-idx_padu_rtp <- padu_rtp$idx_padu_rtp   
+idx_padu_rtm_map <- padu_rtm$idx_padu_rtm_map 
+idx_padu_rtm <- padu_rtm$idx_padu_rtm   
 
-plot(idx_padu_rtp_map["idx_padu_rtp"], border = 1)
+plot(idx_padu_rtm_map["idx_padu_rtm"], border = 1)
 ```
 
-## Tahap 3.6. Analisis indeks PADU-SE
+## Tahap 3.6. Analisis indeks PADU-AKS
 
-```{r extract-data-padu-se}
+```{r extract-data-padu-aks}
 #| error: true
 #| warning: false
 #| message: false
@@ -508,7 +508,7 @@ popdens_extracted <- extract_raster_to_sf(
 )
 ```
 
-```{r calculate-padu-se}
+```{r calculate-padu-aks}
 #| error: true
 #| warning: false
 #| message: false
@@ -526,22 +526,22 @@ popdens_subset <- popdens_norm %>%
   dplyr::select(id_pu, popdens, popdens_norm) %>% 
   sf::st_drop_geometry()
 
-idx_padu_se_map <- ntl_norm %>% 
+idx_padu_aks_map <- ntl_norm %>% 
   dplyr::left_join(popdens_subset, by = "id_pu") %>% 
   dplyr::mutate(
-    idx_padu_se = (ntl_norm + popdens_norm) / 2
+    idx_padu_aks = (ntl_norm + popdens_norm) / 2
   )
 
-idx_padu_se <- as_tibble(idx_padu_se_map %>% st_drop_geometry())
+idx_padu_aks <- as_tibble(idx_padu_aks_map %>% st_drop_geometry())
 
-plot(idx_padu_se_map["idx_padu_se"], border = 1)
+plot(idx_padu_aks_map["idx_padu_aks"], border = 1)
 ```
 
-## Tahap 3.7. Analisis indeks PADU-KI
+## Tahap 3.7. Analisis indeks PADU-KB
 
-Indeks PADU-KI (Ketahanan Iklim) menunjukkan daya tahan ruang terhadap dampak perubahan iklim (rob, abrasi, kenaikan muka laut).
+Indeks PADU-KB (Ketahanan Bencana) menunjukkan daya tahan ruang terhadap dampak perubahan iklim (rob, abrasi, kenaikan muka laut).
 
-```{r calculate-padu-ki}
+```{r calculate-padu-kb}
 #| error: true
 #| warning: false
 #| message: false
@@ -550,7 +550,7 @@ Indeks PADU-KI (Ketahanan Iklim) menunjukkan daya tahan ruang terhadap dampak pe
 # Load input data
 disaster_risk_vect <- load_and_validate_shapefile(disaster_risk_vect_path)
 
-padu_ki <- calculate_padu_ki(
+padu_kb <- calculate_padu_kb(
   idx_serasi_map      = idx_serasi_map,
   disaster_risk_vect  = disaster_risk_vect,
   value_col           = "Kerawanan",
@@ -558,10 +558,10 @@ padu_ki <- calculate_padu_ki(
   workers             = 6
 )
 
-idx_padu_ki_map <- padu_ki$idx_padu_ki_map
-idx_padu_ki <- padu_ki$idx_padu_ki       
+idx_padu_kb_map <- padu_kb$idx_padu_kb_map
+idx_padu_kb <- padu_kb$idx_padu_kb       
 
-plot(idx_padu_ki_map["idx_padu_ki"], border = 1)
+plot(idx_padu_kb_map["idx_padu_kb"], border = 1)
 ```
 
 # Tahap 4. Analisis indeks PADU
@@ -590,9 +590,9 @@ if (weight_sum == 1){
     idx_padu_hs,
     idx_padu_kl,
     idx_padu_kh,
-    idx_padu_rtp,
-    idx_padu_se,
-    idx_padu_ki
+    idx_padu_rtm,
+    idx_padu_aks,
+    idx_padu_kb
   )
   
   # Calculate PADU index

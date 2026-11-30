@@ -498,7 +498,7 @@ plot_padu_radial_widget <- function(idx_map,
   }
 
   present_codes <- tolower(sub("^idx_padu_", "", idx_cols))
-  canonical_order <- c("ke", "hs", "kl", "kh", "ki", "rtp", "se")
+  canonical_order <- c("ke", "hs", "kl", "kh", "kb", "rtm", "aks")
   if (!is.null(indicators)) {
     req_codes <- tolower(trimws(as.character(indicators)))
     active_codes <- intersect(req_codes, present_codes)
@@ -516,9 +516,9 @@ plot_padu_radial_widget <- function(idx_map,
     hs  = list(label = "PADU-HS",  full = "Hidrologi & Sedimentasi"),
     kl  = list(label = "PADU-KL",  full = "Kawasan Lindung"),
     kh  = list(label = "PADU-KH",  full = "Komposisi Habitat"),
-    ki  = list(label = "PADU-KI",  full = "Ketahanan Iklim"),
-    rtp = list(label = "PADU-RTp", full = "Risiko & Tekanan"),
-    se  = list(label = "PADU-SE",  full = "Sosial & Ekonomi")
+    kb  = list(label = "PADU-KB",  full = "Ketahanan Bencana"),
+    rtm = list(label = "PADU-RTm", full = "Risiko dan Tekanan Kegiatan"),
+    aks = list(label = "PADU-AKS", full = "Aksesibilitas Sosial-Ekonomi")
   )
   ind_meta <- lapply(active_codes, function(code) {
     entry <- meta_catalog[[code]]
@@ -628,8 +628,8 @@ plot_padu_radial_widget <- function(idx_map,
   var INDICATORS = payload.indicators || [];
   var ALPHA = Number(payload.alpha);
   var HAS_PADAN = Boolean(payload.has_padan);
-  var MFL_KEYS = ['ke','hs','kl','kh','ki'];
-  var MFB_KEYS = ['ki','rtp','se'];
+  var MFL_KEYS = ['ke','hs','kl','kh','kb'];
+  var MFB_KEYS = ['kb','rtm','aks'];
   var state = { idx: 0, mode: 'padu' };
 
   var svg = root.querySelector('.lp-svg');

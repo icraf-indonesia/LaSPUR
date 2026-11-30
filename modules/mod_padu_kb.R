@@ -1,19 +1,19 @@
-# ui/modules/mod_padu_ki.R
+# ui/modules/mod_padu_kb.R
 # ============================================================
-#  MODULE: PADU-KI (2.7 PADU-KI: Disaster Risk Analysis)
+#  MODULE: PADU-KB (2.7 PADU-KB: Disaster Risk Analysis)
 # ============================================================
 
 source("R/functions.R")
 source("R/helpers.R")
 source("R/shared_inputs.R")
 
-padu_ki_ui <- function(id) {
+padu_kb_ui <- function(id) {
   ns <- NS(id)
   tagList(
     div(
       style = "margin-bottom: 20px;",
-      h4("2.7 PADU-KI (Ketahanan Iklim)", style = "margin: 0; font-weight: 700;"),
-      tags$p("Menilai kepaduan lingkungan berdasarkan ketahanan iklim untuk menghasilkan nilai indeks PADU-KI.",
+      h4("2.7 PADU-KB (Ketahanan Bencana)", style = "margin: 0; font-weight: 700;"),
+      tags$p("Menilai kepaduan lingkungan berdasarkan ketahanan bencana untuk menghasilkan nilai indeks PADU-KB.",
              style = "color: #6c757d; margin: 4px 0 0 0; font-size: 0.9rem;")
     ),
     fluidRow(
@@ -41,7 +41,7 @@ padu_ki_ui <- function(id) {
           div(style = "display: flex; gap: 8px; flex-wrap: wrap;",
               actionButton(ns("btn_run"),
                            tagList(tags$i(class = "bi bi-play-fill me-1"),
-                                   "Lakukan Analisis Ketahanan Iklim"),
+                                   "Lakukan Analisis ketahanan bencana"),
                            class = "btn-success btn-sm"))
         )
       ),
@@ -58,7 +58,7 @@ padu_ki_ui <- function(id) {
   )
 }
 
-padu_ki_server <- function(id, output_dir) {
+padu_kb_server <- function(id, output_dir) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
@@ -142,9 +142,9 @@ padu_ki_server <- function(id, output_dir) {
       rv$analysis_result <- NULL; rv$gpkg_path <- NULL
       rv$xlsx_path <- NULL; rv$log_messages <- ""
       
-      append_log("Memulai analisis PADU-KI...")
+      append_log("Memulai analisis PADU-KB...")
       
-      withProgress(message = "Menjalankan Analisis PADU-KI", value = 0, {
+      withProgress(message = "Menjalankan Analisis PADU-KB", value = 0, {
         tryCatch({
           incProgress(0.1, detail = "Memuat data...")
           if ("length" %in% colnames(raw_serasi)) {
@@ -161,9 +161,9 @@ padu_ki_server <- function(id, output_dir) {
           append_log(paste("Kolom risiko yang digunakan:", risk_col))
           
           incProgress(0.1, detail = "Mempersiapkan perhitungan...")
-          append_log("Menghitung indeks PADU-KI...")
+          append_log("Menghitung indeks PADU-KB...")
           
-          padu_ki <- calculate_padu_ki(
+          padu_kb <- calculate_padu_kb(
             idx_serasi_map     = idx_map,
             disaster_risk_vect = dr_vect,
             value_col          = risk_col,
@@ -173,21 +173,21 @@ padu_ki_server <- function(id, output_dir) {
           incProgress(0.6, detail = "Perhitungan selesai...")
           append_log("Perhitungan indeks selesai.")
           
-          idx_padu_ki_map <- padu_ki$idx_padu_ki_map
+          idx_padu_kb_map <- padu_kb$idx_padu_kb_map
           
           incProgress(0.1, detail = "Menyimpan hasil...")
-          padu_ki_dir <- file.path(output_dir(), "Analisis PADU-KI")
-          if (!dir.exists(padu_ki_dir))
-            dir.create(padu_ki_dir, recursive = TRUE, showWarnings = FALSE)
+          padu_kb_dir <- file.path(output_dir(), "Analisis PADU-KB")
+          if (!dir.exists(padu_kb_dir))
+            dir.create(padu_kb_dir, recursive = TRUE, showWarnings = FALSE)
           
-          gpkg_path <- file.path(padu_ki_dir, "idx_padu_ki.gpkg")
-          xlsx_path <- file.path(padu_ki_dir, "idx_padu_ki.xlsx")
-          sf::st_write(idx_padu_ki_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
-          res_table <- as_tibble(sf::st_drop_geometry(idx_padu_ki_map))
+          gpkg_path <- file.path(padu_kb_dir, "idx_padu_kb.gpkg")
+          xlsx_path <- file.path(padu_kb_dir, "idx_padu_kb.xlsx")
+          sf::st_write(idx_padu_kb_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
+          res_table <- as_tibble(sf::st_drop_geometry(idx_padu_kb_map))
           openxlsx::write.xlsx(res_table, xlsx_path)
           
           rv$gpkg_path <- gpkg_path; rv$xlsx_path <- xlsx_path
-          rv$analysis_result <- list(map = idx_padu_ki_map, table = res_table)
+          rv$analysis_result <- list(map = idx_padu_kb_map, table = res_table)
           
           out <- list(
             inputs = list(
@@ -202,32 +202,32 @@ padu_ki_server <- function(id, output_dir) {
             result = list(
               idx_serasi_map      = idx_map,
               disaster_risk_vect  = dr_vect,
-              idx_padu_ki_map     = idx_padu_ki_map,
-              idx_padu_ki_table   = res_table
+              idx_padu_kb_map     = idx_padu_kb_map,
+              idx_padu_kb_table   = res_table
             )
           )
           
-          log_dir <- file.path(padu_ki_dir, "log")
+          log_dir <- file.path(padu_kb_dir, "log")
           if (!dir.exists(log_dir))
             dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
           tryCatch({
             inputs <- out$inputs
-            save(inputs, file = file.path(log_dir, "idx_padu_ki_log.rda"))
+            save(inputs, file = file.path(log_dir, "idx_padu_kb_log.rda"))
           }, error = function(e) warning("Gagal menulis log: ", e$message))
           
-          session$userData$module_results$padu_ki <- out
+          session$userData$module_results$padu_kb <- out
           
-          plot_continuous_map(map = idx_padu_ki_map, column = "idx_padu_ki",
-                              title = "Peta Indeks PADU-KI", legend = "Indeks PADU-KI",
+          plot_continuous_map(map = idx_padu_kb_map, column = "idx_padu_kb",
+                              title = "Peta Indeks PADU-KB", legend = "Indeks PADU-KB",
                               low = "red", high = "lightgreen",
-                              filepath = file.path(log_dir, "idx_padu_ki.png"))
+                              filepath = file.path(log_dir, "idx_padu_kb.png"))
           plot_categorical_map(map = dr_vect, title = "Peta Kerawanan Bencana",
                                column = risk_col, legend = "Tingkat Kerawanan",
                                filepath = file.path(log_dir, "kerawanan_bencana.png"))
           
           append_log(paste("Peta disimpan \u2192", gpkg_path))
           append_log(paste("Tabel disimpan \u2192", xlsx_path))
-          append_log("Analisis PADU-KI berhasil diselesaikan.")
+          append_log("Analisis PADU-KB berhasil diselesaikan.")
           
           incProgress(0.1, detail = "Selesai!")
           showNotification(paste("Analisis selesai. Hasil disimpan ke", gpkg_path),
@@ -254,19 +254,19 @@ padu_ki_server <- function(id, output_dir) {
       }
     })
     
-    padu_ki_config <- list(
-      map_color_col = "idx_padu_ki",
-      map_title     = "Indeks PADU-KI",
+    padu_kb_config <- list(
+      map_color_col = "idx_padu_kb",
+      map_title     = "Indeks PADU-KB",
       map_palette   = "RdYlGn",
       map_label_cols = c("ID PU" = "id_pu", "RTRW" = "RTRW",
-                         "RZWP3K" = "RZWP3K", "Indeks PADU-KI" = "idx_padu_ki"),
+                         "RZWP3K" = "RZWP3K", "Indeks PADU-KB" = "idx_padu_kb"),
       table_cols = c(
         "id_pu" = "ID PU", "RTRW" = "RTRW", "RZWP3K" = "RZWP3K",
         "admin" = "Administrasi", "area_ha" = "Luas (ha)",
-        "idx_padu_ki" = "Indeks PADU-KI"),
-      table_round_cols = c("Luas (ha)", "Indeks PADU-KI")
+        "idx_padu_kb" = "Indeks PADU-KB"),
+      table_round_cols = c("Luas (ha)", "Indeks PADU-KB")
     )
     
-    render_result_server(input, output, session, rv, padu_ki_config)
+    render_result_server(input, output, session, rv, padu_kb_config)
   })
 }

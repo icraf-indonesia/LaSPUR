@@ -861,8 +861,8 @@ recommendation_adjacent_server <- function(id, output_dir) {
           init$idx_padu_final <- idx_padu_lookup[as.character(init$id_pu)]
           
           sub_padu_cols <- c("idx_padu_ke", "idx_padu_hs", "idx_padu_kl",
-                             "idx_padu_kh", "idx_padu_rtp", "idx_padu_se",
-                             "idx_padu_ki", "idx_padu_all", "idx_padu_lindung",
+                             "idx_padu_kh", "idx_padu_rtm", "idx_padu_aks",
+                             "idx_padu_kb", "idx_padu_all", "idx_padu_lindung",
                              "idx_padu_budidaya")
           for (col in sub_padu_cols) {
             if (col %in% names(rv$idx_padan_map_filter)) {
@@ -1136,7 +1136,7 @@ recommendation_adjacent_server <- function(id, output_dir) {
         "idx_padu_final",
         "idx_padan", "idx_padan_new",
         "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-        "idx_padu_rtp", "idx_padu_se", "idx_padu_ki"
+        "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb"
       )
       keep_cols <- intersect(keep_cols, names(df))
       display <- df[, keep_cols, drop = FALSE]
@@ -1153,7 +1153,7 @@ recommendation_adjacent_server <- function(id, output_dir) {
                     "idx_padu_final",
                     "idx_padan", "idx_padan_new",
                     "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-                    "idx_padu_rtp", "idx_padu_se", "idx_padu_ki")) {
+                    "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb")) {
         display <- ensure_num(display, col)
       }
       
@@ -1292,13 +1292,13 @@ recommendation_adjacent_server <- function(id, output_dir) {
                        "idx_padu_final",
                        "idx_padan", "idx_padan_new",
                        "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-                       "idx_padu_rtp", "idx_padu_se", "idx_padu_ki")
+                       "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb")
       final_order <- intersect(final_order, names(display))
       display <- display[, final_order, drop = FALSE]
       
       padu_sub_cols <- c("idx_padu_ke", "idx_padu_hs", "idx_padu_kl",
-                         "idx_padu_kh", "idx_padu_rtp", "idx_padu_se",
-                         "idx_padu_ki")
+                         "idx_padu_kh", "idx_padu_rtm", "idx_padu_aks",
+                         "idx_padu_kb")
       padu_sub_cols <- intersect(padu_sub_cols, names(display))
       display <- apply_padu_row_scale(display, padu_sub_cols)
       
@@ -1332,9 +1332,9 @@ recommendation_adjacent_server <- function(id, output_dir) {
         idx_padu_hs        = reactable::colDef(name = "Indeks PADU-HS",  html = TRUE, minWidth = 110),
         idx_padu_kl        = reactable::colDef(name = "Indeks PADU-KL",  html = TRUE, minWidth = 110),
         idx_padu_kh        = reactable::colDef(name = "Indeks PADU-KH",  html = TRUE, minWidth = 110),
-        idx_padu_rtp       = reactable::colDef(name = "Indeks PADU-RTp", html = TRUE, minWidth = 110),
-        idx_padu_se        = reactable::colDef(name = "Indeks PADU-SE",  html = TRUE, minWidth = 110),
-        idx_padu_ki        = reactable::colDef(name = "Indeks PADU-KI",  html = TRUE, minWidth = 110)
+        idx_padu_rtm       = reactable::colDef(name = "Indeks PADU-RTm", html = TRUE, minWidth = 110),
+        idx_padu_aks       = reactable::colDef(name = "Indeks PADU-AKS", html = TRUE, minWidth = 110),
+        idx_padu_kb        = reactable::colDef(name = "Indeks PADU-KB",  html = TRUE, minWidth = 110)
       )
       
       reactable::reactable(

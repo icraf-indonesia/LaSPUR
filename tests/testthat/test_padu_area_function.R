@@ -609,18 +609,18 @@ test_that("calculate_padu_index computes tri-composites and assigns idx_padu_fin
   )
   
   # Create 7 individual PADU tables with distinct known values
-  # id_pu = 1: lindung (KE=0.8, HS=0.9, KL=0.7, KH=0.8, KI=0.8, RTp=0.2, SE=0.4)
-  # id_pu = 2: budidaya (KE=0.3, HS=0.2, KL=0.1, KH=0.2, KI=0.6, RTp=0.9, SE=0.7)
-  # id_pu = 3: campuran (KE=0.5, HS=0.5, KL=0.5, KH=0.5, KI=0.5, RTp=0.5, SE=0.5)
+  # id_pu = 1: lindung (KE=0.8, HS=0.9, KL=0.7, KH=0.8, KB=0.8, RTm=0.2, AKS=0.4)
+  # id_pu = 2: budidaya (KE=0.3, HS=0.2, KL=0.1, KH=0.2, KB=0.6, RTm=0.9, AKS=0.7)
+  # id_pu = 3: campuran (KE=0.5, HS=0.5, KL=0.5, KH=0.5, KB=0.5, RTm=0.5, AKS=0.5)
   padu_ke  <- data.frame(id_pu = 1:3, idx_padu_ke  = c(0.8, 0.3, 0.5))
   padu_hs  <- data.frame(id_pu = 1:3, idx_padu_hs  = c(0.9, 0.2, 0.5))
   padu_kl  <- data.frame(id_pu = 1:3, idx_padu_kl  = c(0.7, 0.1, 0.5))
   padu_kh  <- data.frame(id_pu = 1:3, idx_padu_kh  = c(0.8, 0.2, 0.5))
-  padu_rtp <- data.frame(id_pu = 1:3, idx_padu_rtp = c(0.2, 0.9, 0.5))
-  padu_se  <- data.frame(id_pu = 1:3, idx_padu_se  = c(0.4, 0.7, 0.5))
-  padu_ki  <- data.frame(id_pu = 1:3, idx_padu_ki  = c(0.8, 0.6, 0.5))
+  padu_rtm <- data.frame(id_pu = 1:3, idx_padu_rtm = c(0.2, 0.9, 0.5))
+  padu_aks  <- data.frame(id_pu = 1:3, idx_padu_aks  = c(0.4, 0.7, 0.5))
+  padu_kb  <- data.frame(id_pu = 1:3, idx_padu_kb  = c(0.8, 0.6, 0.5))
   
-  padu_list <- list(padu_ke, padu_hs, padu_kl, padu_kh, padu_rtp, padu_se, padu_ki)
+  padu_list <- list(padu_ke, padu_hs, padu_kl, padu_kh, padu_rtm, padu_aks, padu_kb)
   
   # Call with uniform weights (padu_idx_weight = NULL or uniform)
   res <- calculate_padu_index(padu_list, idx_map, padu_idx_weight = NULL)
@@ -628,8 +628,8 @@ test_that("calculate_padu_index computes tri-composites and assigns idx_padu_fin
   expect_true(all(c("idx_padu_all", "idx_padu_lindung", "idx_padu_budidaya", "idx_padu_final") %in% names(res)))
   
   # Row 1:
-  # MFL (ke, hs, kl, kh, ki) = (0.8 + 0.9 + 0.7 + 0.8 + 0.8) / 5 = 4.0 / 5 = 0.8
-  # MFB (rtp, se, ki) = (0.2 + 0.4 + 0.8) / 3 = 1.4 / 3 = 0.4666667
+  # MFL (ke, hs, kl, kh, KB) = (0.8 + 0.9 + 0.7 + 0.8 + 0.8) / 5 = 4.0 / 5 = 0.8
+  # MFB (RTm, AKS, KB) = (0.2 + 0.4 + 0.8) / 3 = 1.4 / 3 = 0.4666667
   # All = (0.8 + 0.9 + 0.7 + 0.8 + 0.2 + 0.4 + 0.8) / 7 = 4.6 / 7 = 0.6571429
   expect_equal(res$idx_padu_lindung[1], 0.8, tolerance = 1e-6)
   expect_equal(res$idx_padu_budidaya[1], 1.4 / 3, tolerance = 1e-6)
@@ -638,8 +638,8 @@ test_that("calculate_padu_index computes tri-composites and assigns idx_padu_fin
   expect_equal(res$idx_padu_final[1], res$idx_padu_lindung[1])
   
   # Row 2:
-  # MFL (ke, hs, kl, kh, ki) = (0.3 + 0.2 + 0.1 + 0.2 + 0.6) / 5 = 1.4 / 5 = 0.28
-  # MFB (rtp, se, ki) = (0.9 + 0.7 + 0.6) / 3 = 2.2 / 3 = 0.7333333
+  # MFL (ke, hs, kl, kh, KB) = (0.3 + 0.2 + 0.1 + 0.2 + 0.6) / 5 = 1.4 / 5 = 0.28
+  # MFB (RTm, AKS, KB) = (0.9 + 0.7 + 0.6) / 3 = 2.2 / 3 = 0.7333333
   # All = (0.3 + 0.2 + 0.1 + 0.2 + 0.9 + 0.7 + 0.6) / 7 = 3.0 / 7 = 0.4285714
   expect_equal(res$idx_padu_lindung[2], 0.28, tolerance = 1e-6)
   expect_equal(res$idx_padu_budidaya[2], 2.2 / 3, tolerance = 1e-6)
@@ -668,26 +668,26 @@ test_that("calculate_padu_index rescales custom weights correctly within MFL and
   padu_hs  <- data.frame(id_pu = 1:3, idx_padu_hs  = c(0.6, 0.4, 0.4))
   padu_kl  <- data.frame(id_pu = 1:3, idx_padu_kl  = c(0.7, 0.3, 0.4))
   padu_kh  <- data.frame(id_pu = 1:3, idx_padu_kh  = c(0.9, 0.1, 0.4))
-  padu_rtp <- data.frame(id_pu = 1:3, idx_padu_rtp = c(0.1, 0.8, 0.4))
-  padu_se  <- data.frame(id_pu = 1:3, idx_padu_se  = c(0.2, 0.9, 0.4))
-  padu_ki  <- data.frame(id_pu = 1:3, idx_padu_ki  = c(0.5, 0.7, 0.4))
+  padu_rtm <- data.frame(id_pu = 1:3, idx_padu_rtm = c(0.1, 0.8, 0.4))
+  padu_aks  <- data.frame(id_pu = 1:3, idx_padu_aks  = c(0.2, 0.9, 0.4))
+  padu_kb  <- data.frame(id_pu = 1:3, idx_padu_kb  = c(0.5, 0.7, 0.4))
   
-  padu_list <- list(padu_ke, padu_hs, padu_kl, padu_kh, padu_rtp, padu_se, padu_ki)
+  padu_list <- list(padu_ke, padu_hs, padu_kl, padu_kh, padu_rtm, padu_aks, padu_kb)
   
   weights <- data.frame(
-    Kode = c("ke", "hs", "kl", "kh", "rtp", "se", "ki"),
+    Kode = c("ke", "hs", "kl", "kh", "RTm", "AKS", "KB"),
     Bobot = c(0.20, 0.20, 0.15, 0.15, 0.15, 0.05, 0.10)
   )
   
   res <- calculate_padu_index(padu_list, idx_map, padu_idx_weight = weights)
   
-  # MFL weights: ke=0.20, hs=0.20, kl=0.15, kh=0.15, ki=0.10 -> sum = 0.80
-  # Normalized MFL: ke=0.25, hs=0.25, kl=0.1875, kh=0.1875, ki=0.125
+  # MFL weights: ke=0.20, hs=0.20, kl=0.15, kh=0.15, KB=0.10 -> sum = 0.80
+  # Normalized MFL: ke=0.25, hs=0.25, kl=0.1875, kh=0.1875, KB=0.125
   expected_lindung_1 <- 0.8*0.25 + 0.6*0.25 + 0.7*0.1875 + 0.9*0.1875 + 0.5*0.125
   expect_equal(res$idx_padu_lindung[1], expected_lindung_1, tolerance = 1e-6)
   
-  # MFB weights: rtp=0.15, se=0.05, ki=0.10 -> sum = 0.30
-  # Normalized MFB: rtp=0.50, se=0.1666667, ki=0.3333333
+  # MFB weights: RTm=0.15, AKS=0.05, KB=0.10 -> sum = 0.30
+  # Normalized MFB: RTm=0.50, AKS=0.1666667, KB=0.3333333
   expected_budidaya_2 <- 0.8*0.5 + 0.9*(0.05/0.30) + 0.7*(0.10/0.30)
   expect_equal(res$idx_padu_budidaya[2], expected_budidaya_2, tolerance = 1e-6)
   
@@ -705,16 +705,16 @@ test_that("calculate_padu_index handles missing sub-modules gracefully with dyna
     geometry = rep(poly, 2)
   )
   
-  # Only 3 modules available: KE and HS (MFL), and RTP (MFB)
+  # Only 3 modules available: KE and HS (MFL), and RTm (MFB)
   padu_ke  <- data.frame(id_pu = 1:2, idx_padu_ke  = c(0.8, 0.2))
   padu_hs  <- data.frame(id_pu = 1:2, idx_padu_hs  = c(0.6, 0.4))
-  padu_rtp <- data.frame(id_pu = 1:2, idx_padu_rtp = c(0.3, 0.9))
+  padu_rtm <- data.frame(id_pu = 1:2, idx_padu_rtm = c(0.3, 0.9))
   
-  padu_list <- list(padu_ke, padu_hs, padu_rtp)
+  padu_list <- list(padu_ke, padu_hs, padu_rtm)
   
   # With custom weights
   weights <- data.frame(
-    Kode = c("ke", "hs", "rtp"),
+    Kode = c("ke", "hs", "RTm"),
     Bobot = c(0.4, 0.2, 0.4)
   )
   
@@ -724,7 +724,7 @@ test_that("calculate_padu_index handles missing sub-modules gracefully with dyna
   expected_mfl_1 <- 0.8 * (4/6) + 0.6 * (2/6)
   expect_equal(res$idx_padu_lindung[1], expected_mfl_1, tolerance = 1e-6)
   
-  # Available MFB: rtp only (0.4) -> sum = 0.4 -> rtp = 1.0
+  # Available MFB: RTm only (0.4) -> sum = 0.4 -> RTm = 1.0
   expect_equal(res$idx_padu_budidaya[2], 0.9, tolerance = 1e-6)
   
   # Active assignment
@@ -765,8 +765,8 @@ test_that("calculate_padu_index backward compatibility: defaults to idx_padu_all
   )
   
   padu_ke  <- data.frame(id_pu = 1:2, idx_padu_ke  = c(0.8, 0.2))
-  padu_rtp <- data.frame(id_pu = 1:2, idx_padu_rtp = c(0.4, 0.6))
-  padu_list <- list(padu_ke, padu_rtp)
+  padu_rtm <- data.frame(id_pu = 1:2, idx_padu_rtm = c(0.4, 0.6))
+  padu_list <- list(padu_ke, padu_rtm)
   
   res <- calculate_padu_index(padu_list, idx_map, padu_idx_weight = NULL)
   
@@ -822,14 +822,14 @@ test_that("PADU-combine output preserves all multi-composite columns and fungsi 
   )
   
   padu_ke  <- data.frame(id_pu = 1:3, idx_padu_ke  = c(0.8, 0.2, 0.6))
-  padu_rtp <- data.frame(id_pu = 1:3, idx_padu_rtp = c(0.3, 0.9, 0.5))
-  padu_list <- list(padu_ke, padu_rtp)
+  padu_rtm <- data.frame(id_pu = 1:3, idx_padu_rtm = c(0.3, 0.9, 0.5))
+  padu_list <- list(padu_ke, padu_rtm)
   
   res_map <- calculate_padu_index(padu_list, idx_map)
   
   # Check in-memory columns
   expected_cols <- c("id_pu", "RTRW", "RZWP3K", "fungsi", "admin",
-                     "idx_padu_ke", "idx_padu_rtp",
+                     "idx_padu_ke", "idx_padu_rtm",
                      "idx_padu_all", "idx_padu_lindung", "idx_padu_budidaya", "idx_padu_final")
   for (col in expected_cols) {
     expect_true(col %in% names(res_map), info = paste("Missing column:", col))
@@ -1024,22 +1024,22 @@ test_that("calculate_padu_index preserves NA in individual columns and rescales 
     geometry = rep(poly, 3)
   )
 
-  # id_pu 1: all indicators present; id_pu 2: HS is NA; id_pu 3: SE is NA
+  # id_pu 1: all indicators present; id_pu 2: HS is NA; id_pu 3: AKS is NA
   padu_ke  <- data.frame(id_pu = 1:3, idx_padu_ke  = c(0.8, 0.8, 0.4))
   padu_hs  <- data.frame(id_pu = 1:3, idx_padu_hs  = c(0.6, NA_real_, 0.5))
   padu_kh  <- data.frame(id_pu = 1:3, idx_padu_kh  = c(0.4, 0.4, 0.2))
-  padu_ki  <- data.frame(id_pu = 1:3, idx_padu_ki  = c(0.5, 0.5, 0.6))
-  padu_rtp <- data.frame(id_pu = 1:3, idx_padu_rtp = c(0.3, 0.3, 0.8))
-  padu_se  <- data.frame(id_pu = 1:3, idx_padu_se  = c(0.7, 0.7, NA_real_))
+  padu_kb  <- data.frame(id_pu = 1:3, idx_padu_kb  = c(0.5, 0.5, 0.6))
+  padu_rtm <- data.frame(id_pu = 1:3, idx_padu_rtm = c(0.3, 0.3, 0.8))
+  padu_aks  <- data.frame(id_pu = 1:3, idx_padu_aks  = c(0.7, 0.7, NA_real_))
 
   weights <- data.frame(
-    Kode = c("ke", "hs", "kh", "ki", "rtp", "se"),
+    Kode = c("ke", "hs", "kh", "KB", "RTm", "AKS"),
     Bobot = c(0.20, 0.20, 0.20, 0.15, 0.15, 0.10)
   )
 
   expect_warning(
     res <- calculate_padu_index(
-      list(padu_ke, padu_hs, padu_kh, padu_ki, padu_rtp, padu_se),
+      list(padu_ke, padu_hs, padu_kh, padu_kb, padu_rtm, padu_aks),
       idx_map,
       padu_idx_weight = weights
     ),
@@ -1048,19 +1048,19 @@ test_that("calculate_padu_index preserves NA in individual columns and rescales 
 
   # Individual NA values must NOT be coerced to 0
   expect_true(is.na(res$idx_padu_hs[2]))
-  expect_true(is.na(res$idx_padu_se[3]))
+  expect_true(is.na(res$idx_padu_aks[3]))
 
-  # Row 1 (lindung, all MFL present): ke=0.20, hs=0.20, kh=0.20, ki=0.15 -> sum=0.75
+  # Row 1 (lindung, all MFL present): ke=0.20, hs=0.20, kh=0.20, KB=0.15 -> sum=0.75
   exp_row1 <- (0.8 * 0.20 + 0.6 * 0.20 + 0.4 * 0.20 + 0.5 * 0.15) / 0.75
   expect_equal(res$idx_padu_lindung[1], exp_row1, tolerance = 1e-6)
   expect_equal(res$idx_padu_final[1], exp_row1, tolerance = 1e-6)
 
-  # Row 2 (lindung, HS = NA): only ke=0.20, kh=0.20, ki=0.15 -> sum=0.55
+  # Row 2 (lindung, HS = NA): only ke=0.20, kh=0.20, KB=0.15 -> sum=0.55
   exp_row2 <- (0.8 * 0.20 + 0.4 * 0.20 + 0.5 * 0.15) / 0.55
   expect_equal(res$idx_padu_lindung[2], exp_row2, tolerance = 1e-6)
   expect_equal(res$idx_padu_final[2], exp_row2, tolerance = 1e-6)
 
-  # Row 3 (budidaya, SE = NA): only rtp=0.15, ki=0.15 -> sum=0.30
+  # Row 3 (budidaya, AKS = NA): only RTm=0.15, KB=0.15 -> sum=0.30
   exp_row3 <- (0.8 * 0.15 + 0.6 * 0.15) / 0.30
   expect_equal(res$idx_padu_budidaya[3], exp_row3, tolerance = 1e-6)
   expect_equal(res$idx_padu_final[3], exp_row3, tolerance = 1e-6)
@@ -1074,23 +1074,23 @@ test_that("calculate_padu_index handles zero-sum remaining weights, empty-pillar
     geometry = rep(poly, 3)
   )
 
-  # Row 1 (budidaya): SE=NA (w=0.5), RTp=0.8 (w=0), KI=0.4 (w=0) -> zero-sum fallback -> (0.8 + 0.4)/2 = 0.6
-  # Row 2 (lindung): all MFL (KE, KI) NA, MFB (RTp=0.9, SE=0.5) non-NA -> falls back to idx_padu_all
+  # Row 1 (budidaya): AKS=NA (w=0.5), RTm=0.8 (w=0), KB=0.4 (w=0) -> zero-sum fallback -> (0.8 + 0.4)/2 = 0.6
+  # Row 2 (lindung): all MFL (KE, KB) NA, MFB (RTm=0.9, AKS=0.5) non-NA -> falls back to idx_padu_all
   # Row 3 (lindung): all indicators NA -> idx_padu_final = NA_real_
   padu_ke  <- data.frame(id_pu = 1:3, idx_padu_ke  = c(0.5, NA_real_, NA_real_))
-  padu_ki  <- data.frame(id_pu = 1:3, idx_padu_ki  = c(0.4, NA_real_, NA_real_))
-  padu_rtp <- data.frame(id_pu = 1:3, idx_padu_rtp = c(0.8, 0.9, NA_real_))
-  padu_se  <- data.frame(id_pu = 1:3, idx_padu_se  = c(NA_real_, 0.5, NA_real_))
+  padu_kb  <- data.frame(id_pu = 1:3, idx_padu_kb  = c(0.4, NA_real_, NA_real_))
+  padu_rtm <- data.frame(id_pu = 1:3, idx_padu_rtm = c(0.8, 0.9, NA_real_))
+  padu_aks  <- data.frame(id_pu = 1:3, idx_padu_aks  = c(NA_real_, 0.5, NA_real_))
 
   weights <- data.frame(
-    Kode = c("ke", "ki", "rtp", "se"),
+    Kode = c("ke", "KB", "RTm", "AKS"),
     Bobot = c(0.5, 0.0, 0.0, 0.5)
   )
 
   warnings_seen <- character(0)
   res <- withCallingHandlers(
     calculate_padu_index(
-      list(padu_ke, padu_ki, padu_rtp, padu_se),
+      list(padu_ke, padu_kb, padu_rtm, padu_aks),
       idx_map,
       padu_idx_weight = weights
     ),
@@ -1104,7 +1104,7 @@ test_that("calculate_padu_index handles zero-sum remaining weights, empty-pillar
   expect_equal(res$idx_padu_final[1], 0.6, tolerance = 1e-6)
 
   expect_true(is.na(res$idx_padu_lindung[2]))
-  expect_equal(res$idx_padu_all[2], 0.5, tolerance = 1e-6) # SE only has weight 0.5 (RTp has weight 0)
+  expect_equal(res$idx_padu_all[2], 0.5, tolerance = 1e-6) # AKS only has weight 0.5 (RTm has weight 0)
   expect_equal(res$idx_padu_final[2], 0.5, tolerance = 1e-6)
 
   expect_true(is.na(res$idx_padu_all[3]))

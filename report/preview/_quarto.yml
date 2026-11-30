@@ -39,12 +39,12 @@ website:
                 text: "PADU-KL"
               - href: padu/padu-kh.qmd
                 text: "PADU-KH"
-              - href: padu/padu-rtp.qmd
-                text: "PADU-RTp"
-              - href: padu/padu-se.qmd
-                text: "PADU-SE"
-              - href: padu/padu-ki.qmd
-                text: "PADU-KI"
+              - href: padu/padu-rtm.qmd
+                text: "PADU-RTm"
+              - href: padu/padu-aks.qmd
+                text: "PADU-AKS"
+              - href: padu/padu-kb.qmd
+                text: "PADU-KB"
               - href: padu/padu-kombinasi.qmd
                 text: "PADU-Kombinasi"
   

@@ -16,9 +16,9 @@ PADU_MODULE_DIRS <- c(
   hs  = "Analisis PADU-HS",
   kl  = "Analisis PADU-KL",
   kh  = "Analisis PADU-KH",
-  rtp = "Analisis PADU-RTp",
-  se  = "Analisis PADU-SE",
-  ki  = "Analisis PADU-KI"
+  rtm = "Analisis PADU-RTm",
+  aks = "Analisis PADU-AKS",
+  kb  = "Analisis PADU-KB"
 )
 
 PADU_LABELS <- c(
@@ -26,9 +26,9 @@ PADU_LABELS <- c(
   hs  = "PADU-HS",
   kl  = "PADU-KL",
   kh  = "PADU-KH",
-  rtp = "PADU-RTp",
-  se  = "PADU-SE",
-  ki  = "PADU-KI"
+  rtm = "PADU-RTm",
+  aks = "PADU-AKS",
+  kb  = "PADU-KB"
 )
 
 discover_padu_files <- function(base_dir) {
@@ -58,7 +58,7 @@ padu_combine_ui <- function(id) {
       style = "margin-bottom: 20px;",
       h4("2.8 Kombinasi analisis PADU", style = "margin: 0; font-weight: 700;"),
       tags$p(
-        "Mengombinasikan hasil analisis PADU KE, HS, KL, KH, RTp, SE & KI untuk menghasilkan nilai indeks PADU tunggal.",
+        "Mengombinasikan hasil analisis PADU KE, HS, KL, KH, RTm, AKS & KB untuk menghasilkan nilai indeks PADU tunggal.",
         style = "color: #6c757d; margin: 4px 0 0 0; font-size: 0.9rem;"
       )
     ),
@@ -838,9 +838,9 @@ padu_combine_server <- function(id, output_dir) {
         "idx_padu_hs"      = "Indeks PADU-HS",
         "idx_padu_kl"      = "Indeks PADU-KL",
         "idx_padu_kh"      = "Indeks PADU-KH",
-        "idx_padu_rtp"     = "Indeks PADU-RTp",
-        "idx_padu_se"      = "Indeks PADU-SE",
-        "idx_padu_ki"      = "Indeks PADU-KI",
+        "idx_padu_rtm"     = "Indeks PADU-RTm",
+        "idx_padu_aks"     = "Indeks PADU-AKS",
+        "idx_padu_kb"      = "Indeks PADU-KB",
         "idx_padu_all"     = "Indeks PADU Campuran",
         "idx_padu_lindung"  = "Indeks PADU Lindung",
         "idx_padu_budidaya" = "Indeks PADU Budidaya",
@@ -848,7 +848,7 @@ padu_combine_server <- function(id, output_dir) {
       ),
       table_round_cols = c(
         "Indeks PADU-KE", "Indeks PADU-HS", "Indeks PADU-KL", "Indeks PADU-KH",
-        "Indeks PADU-RTp", "Indeks PADU-SE", "Indeks PADU-KI",
+        "Indeks PADU-RTm", "Indeks PADU-AKS", "Indeks PADU-KB",
         "Indeks PADU Campuran", "Indeks PADU Lindung", "Indeks PADU Budidaya", "Indeks PADU Akhir"
       )
     )

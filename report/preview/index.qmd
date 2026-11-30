@@ -40,7 +40,7 @@ Analisis **SERASI** menilai kompatibilitas berdasarkan **nomenklatur kawasan dar
 
 ### Analisis PADU
 
-Analisis **PADU** bertujuan untuk meningkatkan keterpaduan setiap unit perencanaan melalui penilaian **Indeks PADU** yang meruapakan indeks gabungan yang mengukur tingkat kepaduan (kesesuaian teknis-ekologis) pemanfaatan ruang berdasarkan beberapa sub-indeks (KE, HS, KL, KH, RTp, KI).
+Analisis **PADU** bertujuan untuk meningkatkan keterpaduan setiap unit perencanaan melalui penilaian **Indeks PADU** yang meruapakan indeks gabungan yang mengukur tingkat kepaduan (kesesuaian teknis-ekologis) pemanfaatan ruang berdasarkan beberapa sub-indeks (KE, HS, KL, KH, RTm, KB).
 
 | Sub-Indeks | Nama | Deskripsi |
 |------------|------|-----------|
@@ -48,9 +48,9 @@ Analisis **PADU** bertujuan untuk meningkatkan keterpaduan setiap unit perencana
 | **PADU-HS** | Hidrologi dan Sedimentasi | Sub-indeks PADU untuk Hidrologi dan Sedimentasi (kualifikasi buffer sungai dan konsentrasi padatan tersuspensi/TSS pada unit terkualifikasi). |
 | **PADU-KL** | Kawasan Lindung Terintegrasi | Sub-indeks PADU untuk Kawasan Lindung. |
 | **PADU-KH** | Komposisi Habitat | Sub-indeks PADU untuk Komposisi Habitat (mangrove, terumbu karang, lamun). |
-| **PADU-RTp** | Risiko dan Tekanan | Sub-indeks PADU untuk Risiko dan Tekanan (jarak ke industri dan alur pelayaran). |
-| **PADU-SE** | Sosial-Ekonomi | Sub-indeks PADU untuk sosial ekonomi. |
-| **PADU-KI** | Ketahanan Iklim | Sub-indeks PADU untuk ketahanan Iklim. |
+| **PADU-RTm** | Risiko dan Tekanan | Sub-indeks PADU untuk Risiko dan Tekanan (jarak ke industri dan alur pelayaran). |
+| **PADU-AKS** | Sosial-Ekonomi | Sub-indeks PADU untuk sosial ekonomi. |
+| **PADU-KB** | Ketahanan Iklim | Sub-indeks PADU untuk ketahanan Iklim. |
 
 ### Analisis PADAN
 

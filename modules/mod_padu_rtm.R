@@ -1,6 +1,6 @@
-# ui/modules/mod_padu_rtp.R
+# ui/modules/mod_padu_rtm.R
 # ============================================================
-#  MODULE: PADU-RTp (2.5 PADU-RTp)
+#  MODULE: PADU-RTm (2.5 PADU-RTm)
 # ============================================================
 
 source("R/functions.R")
@@ -26,13 +26,13 @@ source("R/shared_inputs.R")
   )
 }
 
-padu_rtp_ui <- function(id) {
+padu_rtm_ui <- function(id) {
   ns <- NS(id)
   tagList(
     div(
       style = "margin-bottom: 20px;",
-      h4("2.5 PADU-RTp (Risiko dan Tekanan)", style = "margin: 0; font-weight: 700;"),
-      tags$p("Menilai kepaduan lingkungan berdasarkan potensi risiko dan tekanan untuk menghasilkan nilai indeks PADU-RTp.",
+      h4("2.5 PADU-RTm (Risiko dan Tekanan Kegiatan)", style = "margin: 0; font-weight: 700;"),
+      tags$p("Menilai kepaduan lingkungan berdasarkan potensi risiko dan tekanan untuk menghasilkan nilai indeks PADU-RTm.",
              style = "color: #6c757d; margin: 4px 0 0 0; font-size: 0.9rem;")
     ),
     fluidRow(
@@ -65,7 +65,7 @@ padu_rtp_ui <- function(id) {
   )
 }
 
-padu_rtp_server <- function(id, output_dir) {
+padu_rtm_server <- function(id, output_dir) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
@@ -360,7 +360,7 @@ padu_rtp_server <- function(id, output_dir) {
         div(style = "display: flex; gap: 8px; flex-wrap: wrap;",
             actionButton(ns("btn_run"),
                          tagList(tags$i(class = "bi bi-play-fill me-1"),
-                                 "Jalankan Analisis PADU-RTp"),
+                                 "Jalankan Analisis PADU-RTm"),
                          class = "btn-success btn-sm")),
         .step_nav(ns, back_id = "btn_back_2", next_id = NULL)
       )
@@ -384,9 +384,9 @@ padu_rtp_server <- function(id, output_dir) {
       rv$analysis_result <- NULL; rv$gpkg_path <- NULL
       rv$xlsx_path <- NULL; rv$log_messages <- ""
 
-      append_log("Memulai analisis PADU-RTp...")
+      append_log("Memulai analisis PADU-RTm...")
 
-      withProgress(message = "Menjalankan Analisis PADU-RTp", value = 0, {
+      withProgress(message = "Menjalankan Analisis PADU-RTm", value = 0, {
         tryCatch({
           incProgress(0.1, detail = "Memuat data...")
           if ("length" %in% colnames(raw_serasi)) {
@@ -397,9 +397,9 @@ padu_rtp_server <- function(id, output_dir) {
           append_log("Peta SERASI berhasil dimuat.")
 
           incProgress(0.1, detail = "Mempersiapkan perhitungan...")
-          append_log("Menghitung indeks PADU-RTp...")
+          append_log("Menghitung indeks PADU-RTm...")
 
-          padu_rtp <- calculate_padu_rtp(
+          padu_rtm <- calculate_padu_rtm(
             idx_serasi_map      = idx_map,
             industry_euc_dist   = rv$industry_euc_dist,
             pelayaran_euc_dist  = rv$pelayaran_euc_dist,
@@ -409,21 +409,21 @@ padu_rtp_server <- function(id, output_dir) {
           )
           incProgress(0.6, detail = "Perhitungan selesai...")
           append_log("Perhitungan indeks selesai.")
-          idx_padu_rtp_map <- padu_rtp$idx_padu_rtp_map
+          idx_padu_rtm_map <- padu_rtm$idx_padu_rtm_map
 
           incProgress(0.1, detail = "Menyimpan hasil...")
-          padu_rtp_dir <- file.path(output_dir(), "Analisis PADU-RTp")
-          if (!dir.exists(padu_rtp_dir))
-            dir.create(padu_rtp_dir, recursive = TRUE, showWarnings = FALSE)
+          padu_rtm_dir <- file.path(output_dir(), "Analisis PADU-RTm")
+          if (!dir.exists(padu_rtm_dir))
+            dir.create(padu_rtm_dir, recursive = TRUE, showWarnings = FALSE)
 
-          gpkg_path <- file.path(padu_rtp_dir, "idx_padu_rtp.gpkg")
-          xlsx_path <- file.path(padu_rtp_dir, "idx_padu_rtp.xlsx")
-          sf::st_write(idx_padu_rtp_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
-          res_table <- as_tibble(sf::st_drop_geometry(idx_padu_rtp_map))
+          gpkg_path <- file.path(padu_rtm_dir, "idx_padu_rtm.gpkg")
+          xlsx_path <- file.path(padu_rtm_dir, "idx_padu_rtm.xlsx")
+          sf::st_write(idx_padu_rtm_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
+          res_table <- as_tibble(sf::st_drop_geometry(idx_padu_rtm_map))
           openxlsx::write.xlsx(res_table, xlsx_path)
 
           rv$gpkg_path <- gpkg_path; rv$xlsx_path <- xlsx_path
-          rv$analysis_result <- list(map = idx_padu_rtp_map, table = res_table)
+          rv$analysis_result <- list(map = idx_padu_rtm_map, table = res_table)
 
           out <- list(
             inputs = list(
@@ -446,25 +446,25 @@ padu_rtp_server <- function(id, output_dir) {
               industry_euc_dist  = rv$industry_euc_dist,
               pelayaran_euc_dist = rv$pelayaran_euc_dist,
               popdens_rast       = rv$popdens_rast,
-              idx_padu_rtp_map   = idx_padu_rtp_map,
-              idx_padu_rtp_table = res_table
+              idx_padu_rtm_map   = idx_padu_rtm_map,
+              idx_padu_rtm_table = res_table
             )
           )
 
-          log_dir <- file.path(padu_rtp_dir, "log")
+          log_dir <- file.path(padu_rtm_dir, "log")
           if (!dir.exists(log_dir))
             dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
           tryCatch({
             inputs <- out$inputs
-            save(inputs, file = file.path(log_dir, "idx_padu_rtp_log.rda"))
+            save(inputs, file = file.path(log_dir, "idx_padu_rtm_log.rda"))
           }, error = function(e) warning("Gagal menulis log: ", e$message))
 
-          session$userData$module_results$padu_rtp <- out
+          session$userData$module_results$padu_rtm <- out
 
-          plot_continuous_map(map = idx_padu_rtp_map, column = "idx_padu_rtp",
-                              title = "Peta Indeks PADU-RTp", legend = "Indeks PADU-RTp",
+          plot_continuous_map(map = idx_padu_rtm_map, column = "idx_padu_rtm",
+                              title = "Peta Indeks PADU-RTm", legend = "Indeks PADU-RTm",
                               low = "red", high = "lightgreen",
-                              filepath = file.path(log_dir, "idx_padu_rtp.png"))
+                              filepath = file.path(log_dir, "idx_padu_rtm.png"))
           plot_continuous_map(map = rv$industry_euc_dist, column = NA,
                               title = "Peta Jarak ke Industri", legend = "Meter",
                               low = "darkblue", high = "yellow",
@@ -481,7 +481,7 @@ padu_rtp_server <- function(id, output_dir) {
           
           append_log(paste("Peta disimpan \u2192", gpkg_path))
           append_log(paste("Tabel disimpan \u2192", xlsx_path))
-          append_log("Analisis PADU-RTp berhasil diselesaikan.")
+          append_log("Analisis PADU-RTm berhasil diselesaikan.")
           
           incProgress(0.1, detail = "Selesai!")
           showNotification(paste("Analisis selesai. Hasil disimpan ke", gpkg_path),
@@ -508,25 +508,25 @@ padu_rtp_server <- function(id, output_dir) {
       }
     })
     
-    padu_rtp_config <- list(
-      map_color_col = "idx_padu_rtp",
-      map_title     = "Indeks PADU-RTp",
+    padu_rtm_config <- list(
+      map_color_col = "idx_padu_rtm",
+      map_title     = "Indeks PADU-RTm",
       map_palette   = "RdYlGn",
       map_label_cols = c("ID PU" = "id_pu", "RTRW" = "RTRW",
-                         "RZWP3K" = "RZWP3K", "Indeks PADU-RTp" = "idx_padu_rtp"),
+                         "RZWP3K" = "RZWP3K", "Indeks PADU-RTm" = "idx_padu_rtm"),
       table_cols = c(
         "id_pu" = "ID PU", "RTRW" = "RTRW", "RZWP3K" = "RZWP3K",
         "admin" = "Administrasi", "area_ha" = "Luas (ha)",
         "pelayaran_dist_mean" = "Jarak ke Alur Pelayaran (m)",
         "industry_dist_mean" = "Jarak ke Area Industri (m)",
         "popdens" = "Kepadatan Penduduk (jiwa/ha)",
-        "idx_padu_rtp" = "Indeks PADU-RTp"),
+        "idx_padu_rtm" = "Indeks PADU-RTm"),
       table_round_cols = c("Luas (ha)", "Jarak ke Alur Pelayaran (m)",
                            "Jarak ke Area Industri (m)",
                            "Kepadatan Penduduk (jiwa/ha)",
-                           "Indeks PADU-RTp")
+                           "Indeks PADU-RTm")
     )
     
-    render_result_server(input, output, session, rv, padu_rtp_config)
+    render_result_server(input, output, session, rv, padu_rtm_config)
   })
 }

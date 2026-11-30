@@ -1589,7 +1589,7 @@ reconcile_server <- function(id, output_dir) {
         "idx_padu_final",
         "idx_padan", "idx_padan_new",
         "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-        "idx_padu_rtp", "idx_padu_se", "idx_padu_ki")
+        "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb")
       for (col in helper_numerics) {
         if (!col %in% names(display)) display[[col]] <- NA_real_
         display[[col]] <- suppressWarnings(as.numeric(display[[col]]))
@@ -1609,7 +1609,7 @@ reconcile_server <- function(id, output_dir) {
           "idx_padu_final",
           "idx_padan", "idx_padan_new",
           "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-          "idx_padu_rtp", "idx_padu_se", "idx_padu_ki",
+          "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb",
           ".row_state")
       } else {
         desired_order <- c(
@@ -1623,15 +1623,15 @@ reconcile_server <- function(id, output_dir) {
           "idx_padu_final",
           "idx_padan", "idx_padan_new",
           "idx_padu_ke", "idx_padu_hs", "idx_padu_kl", "idx_padu_kh",
-          "idx_padu_rtp", "idx_padu_se", "idx_padu_ki",
+          "idx_padu_rtm", "idx_padu_aks", "idx_padu_kb",
           ".row_state")
       }
       final_order <- intersect(desired_order, names(display))
       display <- display[, final_order, drop = FALSE]
       
       padu_sub_cols <- c("idx_padu_ke", "idx_padu_hs", "idx_padu_kl",
-                         "idx_padu_kh", "idx_padu_rtp", "idx_padu_se",
-                         "idx_padu_ki")
+                         "idx_padu_kh", "idx_padu_rtm", "idx_padu_aks",
+                         "idx_padu_kb")
       padu_sub_cols <- intersect(padu_sub_cols, names(display))
       display <- apply_padu_row_scale(display, padu_sub_cols)
       
@@ -1703,11 +1703,11 @@ reconcile_server <- function(id, output_dir) {
                                                 html = TRUE, minWidth = 110),
         idx_padu_kh         = reactable::colDef(name = "Indeks PADU-KH",
                                                 html = TRUE, minWidth = 110),
-        idx_padu_rtp        = reactable::colDef(name = "Indeks PADU-RTp",
+        idx_padu_rtm        = reactable::colDef(name = "Indeks PADU-RTm",
                                                 html = TRUE, minWidth = 110),
-        idx_padu_se         = reactable::colDef(name = "Indeks PADU-SE",
+        idx_padu_aks        = reactable::colDef(name = "Indeks PADU-AKS",
                                                 html = TRUE, minWidth = 110),
-        idx_padu_ki         = reactable::colDef(name = "Indeks PADU-KI",
+        idx_padu_kb         = reactable::colDef(name = "Indeks PADU-KB",
                                                 html = TRUE, minWidth = 110),
         .row_state          = reactable::colDef(show = FALSE)
       )
@@ -2327,8 +2327,8 @@ reconcile_server <- function(id, output_dir) {
           padu_candidates <- c(
             "fungsi",
             "idx_padu_ke", "idx_padu_hs", "idx_padu_kl",
-            "idx_padu_kh", "idx_padu_rtp", "idx_padu_se",
-            "idx_padu_ki",
+            "idx_padu_kh", "idx_padu_rtm", "idx_padu_aks",
+            "idx_padu_kb",
             "idx_padu_all", "idx_padu_lindung", "idx_padu_budidaya",
             "idx_padu_final",
             "area_ha_rtrw", "area_ha_rzwp3k",

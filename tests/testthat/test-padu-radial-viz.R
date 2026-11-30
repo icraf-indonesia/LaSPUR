@@ -18,9 +18,9 @@ make_radial_test_sf <- function() {
     idx_padu_ke = c(0.84, 0.35, 0.52),
     idx_padu_hs = c(0.78, NA_real_, 0.55),
     idx_padu_kh = c(0.91, 0.22, 0.40),
-    idx_padu_ki = c(0.68, 0.58, 0.18),
-    idx_padu_rtp = c(0.32, 0.82, 0.65),
-    idx_padu_se = c(0.45, 0.74, 0.30),
+    idx_padu_kb = c(0.68, 0.58, 0.18),
+    idx_padu_rtm = c(0.32, 0.82, 0.65),
+    idx_padu_aks = c(0.45, 0.74, 0.30),
     idx_padu_all = c(0.66, 0.54, 0.43),
     idx_padu_lindung = c(0.80, 0.38, 0.41),
     idx_padu_budidaya = c(0.48, 0.71, 0.38),
@@ -61,7 +61,7 @@ extract_radial_payload <- function(html_str) {
 test_that("plot_padu_radial_widget renders self-contained HTML/SVG+JS without external CDNs and preserves NA as null", {
   sf_obj <- make_radial_test_sf()
   weights <- data.frame(
-    Kode = c("ke", "hs", "kh", "ki", "rtp", "se"),
+    Kode = c("ke", "hs", "kh", "KB", "RTm", "AKS"),
     Bobot = c(0.20, 0.20, 0.20, 0.15, 0.15, 0.10)
   )
 
@@ -87,14 +87,14 @@ test_that("plot_padu_radial_widget renders self-contained HTML/SVG+JS without ex
   expect_true(isTRUE(payload$has_padan))
   expect_equal(payload$alpha, 0.5)
   ind_keys <- vapply(payload$indicators, `[[`, character(1), "key")
-  expect_equal(ind_keys, c("ke", "hs", "kh", "ki", "rtp", "se"))
+  expect_equal(ind_keys, c("ke", "hs", "kh", "kb", "rtm", "aks"))
   expect_false("kl" %in% ind_keys)
 
   expect_equal(length(payload$records), 3L)
   pu204 <- payload$records[[2]]
   expect_equal(pu204$id_pu, "204")
   expect_null(pu204$scores$hs)
-  expect_equal(pu204$scores$rtp, 0.82)
+  expect_equal(pu204$scores$rtm, 0.82)
 })
 
 test_that("plot_padu_radial_widget handles PADU-only data, boundary alpha (0/1), partial weights, and unique DOM IDs", {
@@ -120,7 +120,7 @@ test_that("plot_padu_radial_widget handles PADU-only data, boundary alpha (0/1),
 
   # Boundary alpha = 0 and alpha = 1 + partial weight table (only ke & hs provided when kl also present)
   sf_obj <- make_radial_test_sf()
-  partial_w <- data.frame(Kode = c("ke", "hs", "kh", "ki"), Bobot = c(0.4, 0.3, 0.2, 0.1))
+  partial_w <- data.frame(Kode = c("ke", "hs", "kh", "kb"), Bobot = c(0.4, 0.3, 0.2, 0.1))
   w_a0 <- plot_padu_radial_widget(sf_obj, padu_idx_weight = partial_w, alpha = 0)
   w_a1 <- plot_padu_radial_widget(sf_obj, padu_idx_weight = partial_w, alpha = 1)
   p_a0 <- extract_radial_payload(as.character(htmltools::renderTags(w_a0)$html))
@@ -128,5 +128,5 @@ test_that("plot_padu_radial_widget handles PADU-only data, boundary alpha (0/1),
   expect_equal(p_a0$alpha, 0)
   expect_equal(p_a1$alpha, 1)
   expect_equal(p_a0$records[[1]]$weights$ke, 0.4)
-  expect_null(p_a0$records[[1]]$weights$rtp)
+  expect_null(p_a0$records[[1]]$weights$rtm)
 })

@@ -2653,12 +2653,12 @@ calculate_padu_hs <- function(idx_serasi_map,
   dplyr::if_else(is.na(x), 0, pmax(x, 0))
 }
 
-# Perhitungan Indeks PADU-SE ----------------------------------------------
+# Perhitungan Indeks PADU-AKS ---------------------------------------------
 
-#' Calculate PADU-SE Index from Supporting Infrastructure Accessibility
+#' Calculate PADU-AKS Index from Supporting Infrastructure Accessibility
 #'
 #' @description
-#' Computes the PADU-SE (Socio-Economic Integration) index for planning units
+#' Computes the PADU-AKS (Aksesibilitas Sosial-Ekonomi) index for planning units
 #' from bounded linear accessibility scores across one or more supporting
 #' socio-economic infrastructure distance layers.
 #'
@@ -2673,18 +2673,18 @@ calculate_padu_hs <- function(idx_serasi_map,
 #' @param fill_na Numeric or NA. Value used to fill NA cells during raster extraction. Default is \code{NA}.
 #' @param keep_intermediates Logical. If \code{TRUE} (default), normalized facility
 #'   accessibility scores (\code{acc_*}) are retained alongside raw mean distances
-#'   (\code{dist_*}) and \code{idx_padu_se}. If \code{FALSE}, \code{acc_*} columns are removed.
+#'   (\code{dist_*}) and \code{idx_padu_aks}. If \code{FALSE}, \code{acc_*} columns are removed.
 #'
 #' @return A list containing:
-#'   \item{idx_padu_se_map}{\code{sf} object containing spatial geometry and all calculated indicators.}
-#'   \item{idx_padu_se_table}{\code{tibble} containing the attribute table without spatial geometry.}
-#'   \item{idx_padu_se}{\code{tibble} alias identical to \code{idx_padu_se_table}.}
+#'   \item{idx_padu_aks_map}{\code{sf} object containing spatial geometry and all calculated indicators.}
+#'   \item{idx_padu_aks_table}{\code{tibble} containing the attribute table without spatial geometry.}
+#'   \item{idx_padu_aks}{\code{tibble} alias identical to \code{idx_padu_aks_table}.}
 #'
 #' @importFrom dplyr select mutate left_join case_when
 #' @importFrom sf st_drop_geometry st_crs st_transform
 #' @importFrom tibble as_tibble
 #' @export
-calculate_padu_se <- function(idx_serasi_map,
+calculate_padu_aks <- function(idx_serasi_map,
                               facilities,
                               id_col = "id_pu",
                               fill_na = NA,
@@ -2768,7 +2768,7 @@ calculate_padu_se <- function(idx_serasi_map,
   }
 
   acc_mat <- as.matrix(sf::st_drop_geometry(res_sf)[, acc_cols, drop = FALSE])
-  res_sf$idx_padu_se <- as.numeric(rowMeans(acc_mat, na.rm = FALSE))
+  res_sf$idx_padu_aks <- as.numeric(rowMeans(acc_mat, na.rm = FALSE))
 
   if (!isTRUE(keep_intermediates)) {
     res_sf <- res_sf[, setdiff(names(res_sf), acc_cols), drop = FALSE]
@@ -2777,13 +2777,13 @@ calculate_padu_se <- function(idx_serasi_map,
   res_table <- tibble::as_tibble(sf::st_drop_geometry(res_sf))
 
   list(
-    idx_padu_se_map   = res_sf,
-    idx_padu_se_table = res_table,
-    idx_padu_se       = res_table
+    idx_padu_aks_map   = res_sf,
+    idx_padu_aks_table = res_table,
+    idx_padu_aks       = res_table
   )
 }
 
-#' Build Facility Layer for PADU-SE Hybrid Spatial Pipeline
+#' Build Facility Layer for PADU-AKS Hybrid Spatial Pipeline
 #'
 #' Ingests either vector facility features (points/lines in GeoPackage or Shapefile)
 #' or pre-computed distance rasters (GeoTIFF), harmonizing them into a standard
@@ -3141,7 +3141,7 @@ calculate_overlay_pct <- function(pu,
   return(pu)
 }
 
-# Perhitungan Indeks PADU-RTp ---------------------------------------------
+# Perhitungan Indeks PADU-RTm ---------------------------------------------
 
 #' Handle geometry collections and multisurfaces in an sf object
 #'
@@ -3201,10 +3201,10 @@ handle_geom_collection <- function(sf_obj) {
   return(sf_obj)
 }
 
-#' Calculate PADU-RTp Index from Industry Distance, Shipping Lane Distance, and Population Density
+#' Calculate PADU-RTm Index from Industry Distance, Shipping Lane Distance, and Population Density
 #'
 #' @description
-#' Computes the PADU-RTp index for each Planning Unit by combining normalized
+#' Computes the PADU-RTm (Risiko dan Tekanan Kegiatan) index for each Planning Unit by combining normalized
 #' distances to industrial areas and shipping lanes (pelayaran) with min-max
 #' normalized population density (people/ha).
 #'
@@ -3225,11 +3225,11 @@ handle_geom_collection <- function(sf_obj) {
 #'   distance. Default is `5000`.
 #'
 #' @return A list with two components:
-#'   \item{idx_padu_rtp_map}{An `sf` object containing the original geometry,
+#'   \item{idx_padu_rtm_map}{An `sf` object containing the original geometry,
 #'     raw extracted variables (`industry_dist_mean`, `pelayaran_dist_mean`,
 #'     `popdens`), pressure intermediates (`filter_industry`,
-#'     `filter_pelayaran`, `dist_pressure_mean`, `popdens_norm`), and `idx_padu_rtp`.}
-#'   \item{idx_padu_rtp}{A tibble (data frame) matching `idx_padu_rtp_map`
+#'     `filter_pelayaran`, `dist_pressure_mean`, `popdens_norm`), and `idx_padu_rtm`.}
+#'   \item{idx_padu_rtm}{A tibble (data frame) matching `idx_padu_rtm_map`
 #'     without geometry.}
 #'
 #' @details
@@ -3240,23 +3240,23 @@ handle_geom_collection <- function(sf_obj) {
 #' \deqn{filter\_pelayaran = 1 - \min(pelayaran\_clean / pelayaran\_max\_dist, 1)}
 #' \deqn{dist\_pressure\_mean = (filter\_industry + filter\_pelayaran) / 2}
 #' \deqn{popdens\_norm = \text{min-max}(popdens) \in [0, 1]}
-#' \deqn{idx\_padu\_rtp = \max(0, 1 - (dist\_pressure\_mean + popdens\_norm) / 2)}
+#' \deqn{idx\_padu\_rtm = \max(0, 1 - (dist\_pressure\_mean + popdens\_norm) / 2)}
 #'
 #' If all planning units share identical population density, `popdens_norm` is `0`.
 #' The final index ranges from `0` (highest pressure) to `1` (lowest pressure / highest coherence).
 #'
 #' @examples
 #' \dontrun{
-#' result <- calculate_padu_rtp(idx_serasi_map, industry_euc_dist, pelayaran_euc_dist, popdens_rast)
-#' rtp_map <- result$idx_padu_rtp_map
-#' rtp_tbl <- result$idx_padu_rtp
+#' result <- calculate_padu_rtm(idx_serasi_map, industry_euc_dist, pelayaran_euc_dist, popdens_rast)
+#' rtm_map <- result$idx_padu_rtm_map
+#' rtm_tbl <- result$idx_padu_rtm
 #' }
 #'
 #' @importFrom dplyr left_join select mutate if_else
 #' @importFrom sf st_drop_geometry
 #' @importFrom tibble as_tibble
 #' @export
-calculate_padu_rtp <- function(idx_serasi_map,
+calculate_padu_rtm <- function(idx_serasi_map,
                                industry_euc_dist,
                                pelayaran_euc_dist,
                                popdens_rast,
@@ -3302,35 +3302,35 @@ calculate_padu_rtp <- function(idx_serasi_map,
   )
 
   # Join extracted layers onto base Planning Units (preserving original CRS & row order)
-  idx_padu_rtp_map <- idx_serasi_map
-  idx_padu_rtp_map$pelayaran_dist_mean <- pelayaran_dist_extracted$pelayaran_dist_mean
-  idx_padu_rtp_map$industry_dist_mean  <- industry_dist_extracted$industry_dist_mean
-  idx_padu_rtp_map$popdens             <- .clean_nonneg_zero(popdens_extracted$popdens)
+  idx_padu_rtm_map <- idx_serasi_map
+  idx_padu_rtm_map$pelayaran_dist_mean <- pelayaran_dist_extracted$pelayaran_dist_mean
+  idx_padu_rtm_map$industry_dist_mean  <- industry_dist_extracted$industry_dist_mean
+  idx_padu_rtm_map$popdens             <- .clean_nonneg_zero(popdens_extracted$popdens)
 
-  industry_clean  <- .clean_nonneg_zero(idx_padu_rtp_map$industry_dist_mean)
-  pelayaran_clean <- .clean_nonneg_zero(idx_padu_rtp_map$pelayaran_dist_mean)
+  industry_clean  <- .clean_nonneg_zero(idx_padu_rtm_map$industry_dist_mean)
+  pelayaran_clean <- .clean_nonneg_zero(idx_padu_rtm_map$pelayaran_dist_mean)
 
-  idx_padu_rtp_map$filter_industry    <- as.numeric(1 - pmin(industry_clean / industry_max_dist, 1))
-  idx_padu_rtp_map$filter_pelayaran   <- as.numeric(1 - pmin(pelayaran_clean / pelayaran_max_dist, 1))
-  idx_padu_rtp_map$dist_pressure_mean <- as.numeric((idx_padu_rtp_map$filter_industry +
-                                                       idx_padu_rtp_map$filter_pelayaran) / 2)
-  idx_padu_rtp_map$popdens_norm       <- as.numeric(.calc_min_max_norm(idx_padu_rtp_map$popdens, constant_val = 0))
-  idx_padu_rtp_map$idx_padu_rtp       <- as.numeric(pmax(0, 1 - (idx_padu_rtp_map$dist_pressure_mean +
-                                                                   idx_padu_rtp_map$popdens_norm) / 2))
+  idx_padu_rtm_map$filter_industry    <- as.numeric(1 - pmin(industry_clean / industry_max_dist, 1))
+  idx_padu_rtm_map$filter_pelayaran   <- as.numeric(1 - pmin(pelayaran_clean / pelayaran_max_dist, 1))
+  idx_padu_rtm_map$dist_pressure_mean <- as.numeric((idx_padu_rtm_map$filter_industry +
+                                                       idx_padu_rtm_map$filter_pelayaran) / 2)
+  idx_padu_rtm_map$popdens_norm       <- as.numeric(.calc_min_max_norm(idx_padu_rtm_map$popdens, constant_val = 0))
+  idx_padu_rtm_map$idx_padu_rtm       <- as.numeric(pmax(0, 1 - (idx_padu_rtm_map$dist_pressure_mean +
+                                                                   idx_padu_rtm_map$popdens_norm) / 2))
 
   # Create geometry-free tibble
-  idx_padu_rtp <- tibble::as_tibble(
-    idx_padu_rtp_map %>% sf::st_drop_geometry()
+  idx_padu_rtm <- tibble::as_tibble(
+    idx_padu_rtm_map %>% sf::st_drop_geometry()
   )
 
   # Return as a list
   list(
-    idx_padu_rtp_map = idx_padu_rtp_map,
-    idx_padu_rtp     = idx_padu_rtp
+    idx_padu_rtm_map = idx_padu_rtm_map,
+    idx_padu_rtm     = idx_padu_rtm
   )
 }
 
-# Perhitungan Indeks PADU-KI ----------------------------------------------
+# Perhitungan Indeks PADU-KB ----------------------------------------------
 
 #' Extract area-weighted mean from a spatial layer to planning units
 #'
@@ -3534,10 +3534,10 @@ extract_sf_to_sf <- function(pu,
   return(pu)
 }
 
-#' Calculate PADU-KI Index from Disaster Risk Values
+#' Calculate PADU-KB Index from Disaster Risk Values
 #'
 #' @description
-#' Computes the PADU-KI index for each spatial unit by extracting mean disaster
+#' Computes the PADU-KB (Ketahanan Bencana) index for each spatial unit by extracting mean disaster
 #' risk values from a vector layer and transforming them to a 0–1 scale where
 #' 1 represents lowest risk and 0 highest risk.
 #'
@@ -3553,32 +3553,32 @@ extract_sf_to_sf <- function(pu,
 #'   values. Default is `"disaster_risk_mean"`.
 #'
 #' @return A list with two components:
-#'   \item{idx_padu_ki_map}{An `sf` object containing the original geometry
-#'     and the calculated `idx_padu_ki` column.}
-#'   \item{idx_padu_ki}{A tibble (data frame) with columns `id_pu` and `idx_padu_ki`,
+#'   \item{idx_padu_kb_map}{An `sf` object containing the original geometry
+#'     and the calculated `idx_padu_kb` column.}
+#'   \item{idx_padu_kb}{A tibble (data frame) with columns `id_pu` and `idx_padu_kb`,
 #'     without geometry.}
 #'
 #' @details
 #' The function uses `extract_sf_to_sf()` to compute the mean of `value_col`
 #' from `disaster_risk_vect` overlapping each polygon in `idx_serasi_map`.
-#' The PADU-KI index is then defined as:
-#' \deqn{idx\_padu\_ki = 1 - disaster\_risk\_mean}
+#' The PADU-KB index is then defined as:
+#' \deqn{idx\_padu\_kb = 1 - disaster\_risk\_mean}
 #' with the assumption that disaster_risk_mean is on a 0–1 scale
 #' (0 = low risk, 1 = high risk). Missing values are propagated as `NA`.
 #'
 #' @examples
 #' \dontrun{
-#' result <- calculate_padu_ki(idx_serasi_map, disaster_risk_vect,
+#' result <- calculate_padu_kb(idx_serasi_map, disaster_risk_vect,
 #'                             value_col = "Kerawanan")
-#' ki_map <- result$idx_padu_ki_map
-#' ki_tbl <- result$idx_padu_ki
+#' kb_map <- result$idx_padu_kb_map
+#' kb_tbl <- result$idx_padu_kb
 #' }
 #'
 #' @importFrom dplyr mutate select if_else
 #' @importFrom sf st_drop_geometry
 #' @importFrom tibble as_tibble
 #' @export
-calculate_padu_ki <- function(idx_serasi_map,
+calculate_padu_kb <- function(idx_serasi_map,
                               disaster_risk_vect,
                               value_col,
                               pu_id = "id_pu",
@@ -3608,9 +3608,9 @@ calculate_padu_ki <- function(idx_serasi_map,
   }
   
   # Build final index
-  idx_padu_ki_map <- disaster_risk_extracted %>%
+  idx_padu_kb_map <- disaster_risk_extracted %>%
     dplyr::mutate(
-      idx_padu_ki = dplyr::if_else(
+      idx_padu_kb = dplyr::if_else(
         is.na(.data[[new_col]]),
         NA_real_,
         1 - normalized
@@ -3618,13 +3618,13 @@ calculate_padu_ki <- function(idx_serasi_map,
     ) %>%
     dplyr::select(-dplyr::all_of(new_col))
   
-  idx_padu_ki <- tibble::as_tibble(
-    idx_padu_ki_map %>% sf::st_drop_geometry()
+  idx_padu_kb <- tibble::as_tibble(
+    idx_padu_kb_map %>% sf::st_drop_geometry()
   )
   
   list(
-    idx_padu_ki_map = idx_padu_ki_map,
-    idx_padu_ki     = idx_padu_ki
+    idx_padu_kb_map = idx_padu_kb_map,
+    idx_padu_kb     = idx_padu_kb
   )
 }
 
@@ -3747,10 +3747,10 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
   weights_df <- .parse_padu_weights_df(padu_idx_weight)
 
   # Indicator pillar groupings:
-  # MFL (Mendukung Fungsi Lindung): ke, hs, kl, kh, ki
-  # MFB (Mendukung Fungsi Budidaya): rtp, se, ki
-  mfl_keys <- c("ke", "hs", "kl", "kh", "ki")
-  mfb_keys <- c("rtp", "se", "ki")
+  # MFL (Mendukung Fungsi Lindung): ke, hs, kl, kh, kb
+  # MFB (Mendukung Fungsi Budidaya): rtm, aks, kb
+  mfl_keys <- c("ke", "hs", "kl", "kh", "kb")
+  mfb_keys <- c("rtm", "aks", "kb")
 
   # Helper to compute composite vector with per-row NA exclusion and dynamic weight rescaling
   compute_composite <- function(df, target_keys) {
@@ -4668,7 +4668,8 @@ determine_alternative_zones <- function(idx_padan_map_filter,
                                         compute_recommendation = FALSE,
                                         priority_rtrw    = NULL,
                                         priority_rzwp3k  = NULL,
-                                        alpha = 0.5) {
+                                        alpha = 0.5,
+                                        file_name = NULL) {
   
   step <- match.arg(step)
   
@@ -4966,8 +4967,13 @@ determine_alternative_zones <- function(idx_padan_map_filter,
   
   freezePane(wb, "Data", firstRow = TRUE)
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
-  output_filename <- if (step == "step2") "adjacent_alternative_zones_selections.xlsx"
-  else                 "overlaps_alternative_zones_selections.xlsx"
+  output_filename <- if (!is.null(file_name) && nzchar(trimws(file_name))) {
+    file_name
+  } else if (step == "step2") {
+    "adjacent_alternative_zones_selections.xlsx"
+  } else {
+    "overlaps_alternative_zones_selections.xlsx"
+  }
   saveWorkbook(wb, file.path(output_dir, output_filename), overwrite = TRUE)
   
   return_data <- df_export_clean
@@ -5480,7 +5486,7 @@ generate_reconciliation_excel <- function(recon_map,
       "id_pu", "stat_pu", "id_rtrw", "id_rzwp3k",
       "RTRW", "RZWP3K", "area_ha",
       "idx_serasi", "idx_padu_hs", "idx_padu_ke", "idx_padu_kh",
-      "idx_padu_ki", "idx_padu_kl", "idx_padu_se", "idx_padu_rtp", "idx_padu_final",
+      "idx_padu_kb", "idx_padu_kl", "idx_padu_aks", "idx_padu_rtm", "idx_padu_final",
       "idx_padan",
       "alt_RTRW", "alt_RZWP3K",
       "idx_serasi_rtrw_alt", "idx_serasi_rzwp3k_alt",
@@ -5500,11 +5506,11 @@ generate_reconciliation_excel <- function(recon_map,
       "Indeks PADU-HS (Hidrologi dan Sedimentasi) — menilai kepaduan lingkungan berdasarkan kualifikasi koridor buffer sungai dan konsentrasi Total Suspended Solids (TSS) pada unit perencanaan terkualifikasi.",
       "Indeks PADU-KE (Keterpaduan Penggunaan Lahan dan Perairan) — menilai kepaduan berdasarkan ketetanggaan kelas tutupan/penggunaan lahan dan perairan.",
       "Indeks PADU-KH (Komposisi Habitat) — menilai kepaduan berdasarkan persentase tutupan habitat pesisir (mangrove, terumbu karang, lamun).",
-      "Indeks PADU-KI (Ketahanan Iklim) — menilai kepaduan berdasarkan tingkat risiko bencana pada unit perencanaan.",
+      "Indeks PADU-KB (Ketahanan Bencana) — menilai kepaduan berdasarkan tingkat risiko bencana pada unit perencanaan.",
       "Indeks PADU-KL (Kawasan Lindung) — menilai kepaduan berdasarkan kondisi kualitas lingkungan perairan.",
-      "Indeks PADU-SE (Sosial & Ekonomi) — menilai kepaduan berdasarkan keterjangkauan jarak terhadap infrastruktur dan fasilitas pendukung kegiatan sosial-ekonomi.",
-      "Indeks PADU-RTp (Risiko dan Tekanan) — menilai kepaduan berdasarkan jarak ke sumber tekanan (industri dan alur pelayaran) serta kepadatan populasi penduduk (jiwa/ha).",
-      "Indeks PADU gabungan — hasil pembobotan dari seluruh komponen PADU (KE, HS, KL, KH, RTp, SE, KI). Rentang 0–1.",
+      "Indeks PADU-AKS (Aksesibilitas Sosial-Ekonomi) — menilai kepaduan berdasarkan keterjangkauan jarak terhadap infrastruktur dan fasilitas pendukung kegiatan sosial-ekonomi.",
+      "Indeks PADU-RTm (Risiko dan Tekanan Kegiatan) — menilai kepaduan berdasarkan jarak ke sumber tekanan (industri dan alur pelayaran) serta kepadatan populasi penduduk (jiwa/ha).",
+      "Indeks PADU gabungan — hasil pembobotan dari seluruh komponen PADU (KE, HS, KL, KH, RTm, AKS, KB). Rentang 0–1.",
       "Indeks PADAN eksisting — nilai integrasi tata ruang darat-laut saat ini, dihitung dari kombinasi indeks SERASI dan PADU: `(α × idx_serasi) + ((1−α) × idx_padu_final)`.",
       "Kawasan/Zona RTRW alternatif yang direkomendasikan untuk menggantikan kawasan/zona RTRW eksisting guna meningkatkan integrasi (Indeks SERASI).",
       "Kawasan/Zona RZWP3K alternatif yang direkomendasikan untuk menggantikan kawasan/zona RZWP3K eksisting guna meningkatkan integrasi (Indeks SERASI).",

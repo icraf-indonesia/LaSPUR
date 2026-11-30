@@ -1290,7 +1290,7 @@ create_result_ui <- function(ns, extra_tab = NULL) {
 #'     \item{map_color_col}{Column used for map coloring.}
 #'     \item{map_title}{Title for the map legend.}
 #'     \item{map_label_cols}{Named list or vector of columns used for
-#'       labels/popups. Example: `c("ID PU: " = "id_pu", "Indeks: " = "idx_padu_se")`.}
+#'       labels/popups. Example: `c("ID PU: " = "id_pu", "Indeks: " = "idx_padu_aks")`.}
 #'     \item{map_palette}{Palette name (e.g., `"RdYlGn"`) or a vector of colors
 #'       (passed to `leaflet::colorFactor` for categorical columns).
 #'       Default `"RdYlGn"`.}
@@ -2493,25 +2493,25 @@ module_file_config <- list(
     rda     = "log/idx_padu_kh_log.rda",
     png_dir = "log"
   ),
-  padu_rtp = list(
-    folder  = "Analisis PADU-RTp",
-    gpkg    = "idx_padu_rtp.gpkg",
-    xlsx    = "idx_padu_rtp.xlsx",
-    rda     = "log/idx_padu_rtp_log.rda",
+  padu_rtm = list(
+    folder  = "Analisis PADU-RTm",
+    gpkg    = "idx_padu_rtm.gpkg",
+    xlsx    = "idx_padu_rtm.xlsx",
+    rda     = "log/idx_padu_rtm_log.rda",
     png_dir = "log"
   ),
-  padu_se = list(
-    folder  = "Analisis PADU-SE",
-    gpkg    = "idx_padu_se.gpkg",
-    xlsx    = "idx_padu_se.xlsx",
-    rda     = "log/idx_padu_se_log.rda",
+  padu_aks = list(
+    folder  = "Analisis PADU-AKS",
+    gpkg    = "idx_padu_aks.gpkg",
+    xlsx    = "idx_padu_aks.xlsx",
+    rda     = "log/idx_padu_aks_log.rda",
     png_dir = "log"
   ),
-  padu_ki = list(
-    folder  = "Analisis PADU-KI",
-    gpkg    = "idx_padu_ki.gpkg",
-    xlsx    = "idx_padu_ki.xlsx",
-    rda     = "log/idx_padu_ki_log.rda",
+  padu_kb = list(
+    folder  = "Analisis PADU-KB",
+    gpkg    = "idx_padu_kb.gpkg",
+    xlsx    = "idx_padu_kb.xlsx",
+    rda     = "log/idx_padu_kb_log.rda",
     png_dir = "log"
   ),
   padu_combine = list(
@@ -2553,9 +2553,9 @@ module_result_names <- list(
   padu_hs             = list(map = "idx_padu_hs_map",   table = "idx_padu_hs_table"),
   padu_kl             = list(map = "idx_padu_kl_map",   table = "idx_padu_kl_table"),
   padu_kh             = list(map = "idx_padu_kh_map",   table = "idx_padu_kh_table"),
-  padu_rtp            = list(map = "idx_padu_rtp_map",  table = "idx_padu_rtp_table"),
-  padu_se             = list(map = "idx_padu_se_map",   table = "idx_padu_se_table"),
-  padu_ki             = list(map = "idx_padu_ki_map",   table = "idx_padu_ki_table"),
+  padu_rtm            = list(map = "idx_padu_rtm_map",  table = "idx_padu_rtm_table"),
+  padu_aks            = list(map = "idx_padu_aks_map",  table = "idx_padu_aks_table"),
+  padu_kb             = list(map = "idx_padu_kb_map",   table = "idx_padu_kb_table"),
   padu_combine        = list(map = "idx_padu_map",      table = "idx_padu_table"),
   padan               = list(map = "idx_padan_map",     table = "idx_padan_table"),
   reconcile           = list(map = "idx_reconcile_map", table = "idx_reconcile_table")

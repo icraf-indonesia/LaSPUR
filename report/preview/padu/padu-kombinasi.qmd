@@ -10,7 +10,7 @@ execute:
 source("R/utils.R")
 ```
 
-Analisis **PADU-Kombinasi** bertujuan untuk mengombinasikan hasil analisis dari berbagai modul PADU (PADU-KE, HS, KL, KH, RTp, SE, dan KI) untuk menghasilkan satu nilai **Indeks PADU Tunggal** yang komprehensif dalam mendukung proses rekonsiliasi tata ruang darat dan laut.
+Analisis **PADU-Kombinasi** bertujuan untuk mengombinasikan hasil analisis dari berbagai modul PADU (PADU-KE, HS, KL, KH, RTm, AKS, dan KB) untuk menghasilkan satu nilai **Indeks PADU Tunggal** yang komprehensif dalam mendukung proses rekonsiliasi tata ruang darat dan laut.
 
 Pada tahap ini, pengguna menyiapkan **Peta Indeks SERASI**, memilih **Direktori File Analisis PADU**, serta mengunggah **Tabel Bobot PADU** (opsional).
 
@@ -57,7 +57,7 @@ check_vector( data_path( "vector", "serasi", "step1", "idx_serasi_overlaps.gpkg"
 
 ### Deskripsi
 
-Pengguna menentukan direktori/folder kerja yang berisi seluruh file hasil keluaran analisis dari modul-modul PADU sebelumnya (seperti `idx_padu_ke.gpkg`, `idx_padu_kh.gpkg`, `idx_padu_se.gpkg`, dan modul PADU lainnya).
+Pengguna menentukan direktori/folder kerja yang berisi seluruh file hasil keluaran analisis dari modul-modul PADU sebelumnya (seperti `idx_padu_ke.gpkg`, `idx_padu_kh.gpkg`, `idx_padu_aks.gpkg`, dan modul PADU lainnya).
 
 Sistem akan memindai dan membaca secara otomatis seluruh file GeoPackage berawalan `idx_padu_*.gpkg` yang tersimpan di dalam folder tersebut untuk diintegrasikan.
 
@@ -85,7 +85,7 @@ Tabel Bobot PADU merupakan data tabular yang digunakan untuk memberikan pembobot
 
 | Kolom | Tipe Data | Keterangan |
 |------------------|--------------------------|----------------------------|
-| Modul_PADU | Character | Kode nama modul PADU (contoh: `PADU_KE`, `PADU_KH`, `PADU_SE`). |
+| Modul_PADU | Character | Kode nama modul PADU (contoh: `PADU_KE`, `PADU_KH`, `PADU_AKS`). |
 | Bobot | Numeric | Nilai bobot proporsional untuk modul terkait (total penjumlahan seluruh bobot bernilai 1). |
 
 ### Preview

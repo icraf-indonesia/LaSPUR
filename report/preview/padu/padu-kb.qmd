@@ -1,5 +1,5 @@
 ---
-title: "PADU-KI"
+title: "PADU-KB"
 execute:
   echo: false
   warning: false
@@ -10,7 +10,7 @@ execute:
 source("R/utils.R")
 ```
 
-Analisis **PADU-KI** (Keterpaduan Kebencanaan dan Iklim) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan pemanfaatan ruang terhadap potensi kerentanan wilayah berbasis kawasan rawan bencana dan perubahan iklim terhadap alokasi ruang pada Peta Indeks SERASI.
+Analisis **PADU-KB** (Keterpaduan Kebencanaan dan Iklim) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan pemanfaatan ruang terhadap potensi kerentanan wilayah berbasis kawasan rawan bencana dan perubahan iklim terhadap alokasi ruang pada Peta Indeks SERASI.
 
 Pada tahap ini, pengguna menyiapkan **Peta Indeks SERASI** dan **Peta Risiko Bencana**.
 
@@ -28,7 +28,7 @@ Bagian ini berisi data yang wajib tersedia sebelum proses analisis dapat dijalan
 
 ### Deskripsi
 
-Peta Indeks SERASI merupakan hasil dari analisis SERASI yang digunakan sebagai salah satu input utama dalam analisis **PADU-KI**. Data ini memuat informasi hasil identifikasi hubungan atau konflik spasial antara alokasi ruang darat dan laut yang selanjutnya menjadi dasar dalam penilaian keterpaduan penggunaan lahan dan perairan.
+Peta Indeks SERASI merupakan hasil dari analisis SERASI yang digunakan sebagai salah satu input utama dalam analisis **PADU-KB**. Data ini memuat informasi hasil identifikasi hubungan atau konflik spasial antara alokasi ruang darat dan laut yang selanjutnya menjadi dasar dalam penilaian keterpaduan penggunaan lahan dan perairan.
 
 Output yang digunakan pada tahap ini berupa data spasial dalam format **GeoPackage (.gpkg)** atau **Shapefile (.shp)**.
 
@@ -68,7 +68,7 @@ Peta Risiko Bencana merupakan data spasial vektor yang merepresentasikan sebaran
 
 ```{r}
 create_vector_map(
-  data_path("vector", "padu_ki", "ST_KRB_climate_training.shp")
+  data_path("vector", "padu_kb", "ST_KRB_climate_training.shp")
 )
 ```
 
@@ -76,7 +76,7 @@ create_vector_map(
 
 ```{r}
 get_vector_metadata(
-  data_path("vector", "padu_ki", "ST_KRB_climate_training.shp")
+  data_path("vector", "padu_kb", "ST_KRB_climate_training.shp")
 )
 ```
 
@@ -84,6 +84,6 @@ get_vector_metadata(
 
 ```{r}
 check_vector(
-  data_path("vector", "padu_ki", "ST_KRB_climate_training.shp")
+  data_path("vector", "padu_kb", "ST_KRB_climate_training.shp")
 )
 ```

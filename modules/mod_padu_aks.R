@@ -1,19 +1,19 @@
-# ui/modules/mod_padu_se.R
+# ui/modules/mod_padu_aks.R
 # ============================================================
-#  MODULE: PADU-SE (2.6 Social Economy Analysis)
+#  MODULE: PADU-AKS (2.6 Social Economy Analysis)
 # ============================================================
 
 source("R/functions.R")
 source("R/helpers.R")
 source("R/shared_inputs.R")
 
-padu_se_ui <- function(id) {
+padu_aks_ui <- function(id) {
   ns <- NS(id)
   tagList(
     div(
       style = "margin-bottom: 20px;",
-      h4("2.6 PADU-SE (Sosial & Ekonomi)", style = "margin: 0; font-weight: 700;"),
-      tags$p("Menilai kepaduan wilayah berdasarkan keterjangkauan infrastruktur pendukung kegiatan sosial dan ekonomi untuk menghasilkan nilai indeks PADU-SE.",
+      h4("2.6 PADU-AKS (Aksesibilitas Sosial-Ekonomi)", style = "margin: 0; font-weight: 700;"),
+      tags$p("Menilai kepaduan wilayah berdasarkan keterjangkauan infrastruktur pendukung kegiatan sosial dan ekonomi untuk menghasilkan nilai indeks PADU-AKS.",
              style = "color: #6c757d; margin: 4px 0 0 0; font-size: 0.9rem;")
     ),
     fluidRow(
@@ -56,7 +56,7 @@ padu_se_ui <- function(id) {
           div(style = "display: flex; gap: 8px; flex-wrap: wrap;",
               actionButton(ns("btn_run"),
                            tagList(tags$i(class = "bi bi-play-fill me-1"),
-                                   "Lakukan Analisis PADU-SE"),
+                                   "Lakukan Analisis PADU-AKS"),
                            class = "btn-success btn-sm"))
         )
       ),
@@ -73,7 +73,7 @@ padu_se_ui <- function(id) {
   )
 }
 
-padu_se_server <- function(id, output_dir) {
+padu_aks_server <- function(id, output_dir) {
   moduleServer(id, function(input, output, session) {
     ns <- session$ns
     
@@ -235,9 +235,9 @@ padu_se_server <- function(id, output_dir) {
       rv$analysis_result <- NULL; rv$gpkg_path <- NULL
       rv$xlsx_path <- NULL; rv$log_messages <- ""
 
-      append_log("Memulai analisis PADU-SE...")
+      append_log("Memulai analisis PADU-AKS...")
 
-      withProgress(message = "Menjalankan Analisis PADU-SE", value = 0, {
+      withProgress(message = "Menjalankan Analisis PADU-AKS", value = 0, {
         tryCatch({
           incProgress(0.1, detail = "Memuat data...")
           if ("length" %in% colnames(pu_raw) || ("id_pu" %in% colnames(pu_raw) && any(duplicated(pu_raw$id_pu)))) {
@@ -273,31 +273,31 @@ padu_se_server <- function(id, output_dir) {
           }
           append_log("Seluruh layer peta pendukung berhasil diproses menjadi raster jarak.")
 
-          incProgress(0.2, detail = "Menghitung indikator & indeks PADU-SE...")
+          incProgress(0.2, detail = "Menghitung indikator & indeks PADU-AKS...")
           append_log("Menghitung keterjangkauan infrastruktur pendukung sosial & ekonomi...")
 
-          calc_res <- calculate_padu_se(
+          calc_res <- calculate_padu_aks(
             idx_serasi_map     = pu,
             facilities         = facility_list,
             id_col             = "id_pu",
             keep_intermediates = TRUE
           )
 
-          idx_padu_se_map <- calc_res$idx_padu_se_map
-          res_table       <- calc_res$idx_padu_se_table
+          idx_padu_aks_map <- calc_res$idx_padu_aks_map
+          res_table       <- calc_res$idx_padu_aks_table
 
           incProgress(0.3, detail = "Menyimpan hasil...")
-          padu_se_dir <- file.path(output_dir(), "Analisis PADU-SE")
-          if (!dir.exists(padu_se_dir))
-            dir.create(padu_se_dir, recursive = TRUE, showWarnings = FALSE)
+          padu_aks_dir <- file.path(output_dir(), "Analisis PADU-AKS")
+          if (!dir.exists(padu_aks_dir))
+            dir.create(padu_aks_dir, recursive = TRUE, showWarnings = FALSE)
 
-          gpkg_path <- file.path(padu_se_dir, "idx_padu_se.gpkg")
-          xlsx_path <- file.path(padu_se_dir, "idx_padu_se.xlsx")
-          sf::st_write(idx_padu_se_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
+          gpkg_path <- file.path(padu_aks_dir, "idx_padu_aks.gpkg")
+          xlsx_path <- file.path(padu_aks_dir, "idx_padu_aks.xlsx")
+          sf::st_write(idx_padu_aks_map, gpkg_path, delete_dsn = TRUE, quiet = TRUE)
           openxlsx::write.xlsx(res_table, xlsx_path)
 
           rv$gpkg_path <- gpkg_path; rv$xlsx_path <- xlsx_path
-          rv$analysis_result <- list(map = idx_padu_se_map, table = res_table)
+          rv$analysis_result <- list(map = idx_padu_aks_map, table = res_table)
 
           out <- list(
             inputs = list(
@@ -312,33 +312,33 @@ padu_se_server <- function(id, output_dir) {
             result = list(
               idx_serasi_map     = pu,
               facilities         = facility_list,
-              idx_padu_se_map    = idx_padu_se_map,
-              idx_padu_se_table  = res_table
+              idx_padu_aks_map    = idx_padu_aks_map,
+              idx_padu_aks_table  = res_table
             )
           )
 
-          log_dir <- file.path(padu_se_dir, "log")
+          log_dir <- file.path(padu_aks_dir, "log")
           if (!dir.exists(log_dir))
             dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
           tryCatch({
             inputs <- out$inputs
-            save(inputs, file = file.path(log_dir, "idx_padu_se_log.rda"))
+            save(inputs, file = file.path(log_dir, "idx_padu_aks_log.rda"))
           }, error = function(e) warning("Gagal menulis log: ", e$message))
 
-          session$userData$module_results$padu_se <- out
+          session$userData$module_results$padu_aks <- out
 
           tryCatch({
-            plot_continuous_map(map = idx_padu_se_map, column = "idx_padu_se",
-                                title = "Peta Indeks PADU-SE", legend = "Indeks PADU-SE",
+            plot_continuous_map(map = idx_padu_aks_map, column = "idx_padu_aks",
+                                title = "Peta Indeks PADU-AKS", legend = "Indeks PADU-AKS",
                                 low = "red", high = "lightgreen",
-                                filepath = file.path(log_dir, "idx_padu_se.png"))
+                                filepath = file.path(log_dir, "idx_padu_aks.png"))
           }, error = function(e) {
             append_log(paste("Peringatan saat membuat plot peta log:", conditionMessage(e)))
           })
 
           append_log(paste("Peta disimpan \u2192", gpkg_path))
           append_log(paste("Tabel disimpan \u2192", xlsx_path))
-          append_log("Analisis PADU-SE berhasil diselesaikan.")
+          append_log("Analisis PADU-AKS berhasil diselesaikan.")
 
           incProgress(0.1, detail = "Selesai!")
           showNotification(paste("Analisis selesai. Hasil disimpan ke", gpkg_path),
@@ -368,20 +368,20 @@ padu_se_server <- function(id, output_dir) {
       }
     })
 
-    padu_se_config <- list(
-      map_color_col = "idx_padu_se",
-      map_title     = "Indeks PADU-SE",
+    padu_aks_config <- list(
+      map_color_col = "idx_padu_aks",
+      map_title     = "Indeks PADU-AKS",
       map_palette   = "RdYlGn",
       map_label_cols = c("ID PU" = "id_pu", "RTRW" = "RTRW",
-                         "RZWP3K" = "RZWP3K", "Indeks PADU-SE" = "idx_padu_se"),
+                         "RZWP3K" = "RZWP3K", "Indeks PADU-AKS" = "idx_padu_aks"),
       table_cols = c(
         "id_pu" = "ID PU", "RTRW" = "RTRW", "RZWP3K" = "RZWP3K",
         "admin" = "Administrasi", "area_ha" = "Luas (ha)",
-        "idx_padu_se" = "Indeks PADU-SE"),
-      table_round_cols = c("Luas (ha)", "Indeks PADU-SE"),
+        "idx_padu_aks" = "Indeks PADU-AKS"),
+      table_round_cols = c("Luas (ha)", "Indeks PADU-AKS"),
       include_dynamic_cols = TRUE
     )
     
-    render_result_server(input, output, session, rv, padu_se_config)
+    render_result_server(input, output, session, rv, padu_aks_config)
   })
 }

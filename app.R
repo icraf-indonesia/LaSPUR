@@ -46,9 +46,9 @@ safe_source("modules/mod_padu_ke.R",         "padu_ke_ui",         "padu_ke_serv
 safe_source("modules/mod_padu_hs.R",         "padu_hs_ui",         "padu_hs_server")
 safe_source("modules/mod_padu_kl.R",         "padu_kl_ui",         "padu_kl_server")
 safe_source("modules/mod_padu_kh.R",         "padu_kh_ui",         "padu_kh_server")
-safe_source("modules/mod_padu_rtp.R",        "padu_rtp_ui",        "padu_rtp_server")
-safe_source("modules/mod_padu_se.R",         "padu_se_ui",         "padu_se_server")
-safe_source("modules/mod_padu_ki.R",         "padu_ki_ui",         "padu_ki_server")
+safe_source("modules/mod_padu_rtm.R",        "padu_rtm_ui",        "padu_rtm_server")
+safe_source("modules/mod_padu_aks.R",        "padu_aks_ui",        "padu_aks_server")
+safe_source("modules/mod_padu_kb.R",         "padu_kb_ui",         "padu_kb_server")
 safe_source("modules/mod_padu_combine.R",    "padu_combine_ui",    "padu_combine_server")
 safe_source("modules/mod_padan.R",           "padan_ui",           "padan_server")
 safe_source("modules/mod_recommendation_overlaps.R",  "recommendation_overlaps_ui",  "recommendation_overlaps_server")
@@ -100,9 +100,9 @@ tab_config <- list(
   padu_hs         = list(label = "2.2 PADU-HS",             ui_fn = padu_hs_ui,         srv_fn = padu_hs_server),
   padu_kl         = list(label = "2.3 PADU-KL",             ui_fn = padu_kl_ui,         srv_fn = padu_kl_server),
   padu_kh         = list(label = "2.4 PADU-KH",             ui_fn = padu_kh_ui,         srv_fn = padu_kh_server),
-  padu_rtp        = list(label = "2.5 PADU-RTp",            ui_fn = padu_rtp_ui,        srv_fn = padu_rtp_server),
-  padu_se         = list(label = "2.6 PADU-SE",             ui_fn = padu_se_ui,         srv_fn = padu_se_server),
-  padu_ki         = list(label = "2.7 PADU-KI",             ui_fn = padu_ki_ui,         srv_fn = padu_ki_server),
+  padu_rtm        = list(label = "2.5 PADU-RTm",            ui_fn = padu_rtm_ui,        srv_fn = padu_rtm_server),
+  padu_aks        = list(label = "2.6 PADU-AKS",            ui_fn = padu_aks_ui,        srv_fn = padu_aks_server),
+  padu_kb         = list(label = "2.7 PADU-KB",             ui_fn = padu_kb_ui,         srv_fn = padu_kb_server),
   padu_combine    = list(label = "2.8 PADU-Kombinasi",        ui_fn = padu_combine_ui,    srv_fn = padu_combine_server),
   padan           = list(label = "3. PADAN",                ui_fn = padan_ui,           srv_fn = padan_server),
   recommendation_overlaps  = list(label = "4.1 Penyusunan Alternatif Tumpang Tindih",          ui_fn = recommendation_overlaps_ui,  srv_fn = recommendation_overlaps_server),
@@ -118,9 +118,9 @@ module_dir_map <- list(
   padu_hs                 = "Analisis PADU-HS",
   padu_kl                 = "Analisis PADU-KL",
   padu_kh                 = "Analisis PADU-KH",
-  padu_rtp                = "Analisis PADU-RTp",
-  padu_se                 = "Analisis PADU-SE",
-  padu_ki                 = "Analisis PADU-KI",
+  padu_rtm                = "Analisis PADU-RTm",
+  padu_aks                = "Analisis PADU-AKS",
+  padu_kb                 = "Analisis PADU-KB",
   padu_combine            = "Analisis PADU-Kombinasi",
   padan                   = "Analisis PADAN",
   recommendation_overlaps = "Penyusunan Alternatif",
@@ -150,16 +150,16 @@ report_module_config <- list(
       label    = "PADU-KH",
       template = "report/LaSPUR_PADU_report_template.Rmd"
     ),
-    padu_rtp = list(
-      label    = "PADU-RTp",
+    padu_rtm = list(
+      label    = "PADU-RTm",
       template = "report/LaSPUR_PADU_report_template.Rmd"
     ),
-    padu_se = list(
-      label    = "PADU-SE",
+    padu_aks = list(
+      label    = "PADU-AKS",
       template = "report/LaSPUR_PADU_report_template.Rmd"
     ),
-    padu_ki = list(
-      label    = "PADU-KI",
+    padu_kb = list(
+      label    = "PADU-KB",
       template = "report/LaSPUR_PADU_report_template.Rmd"
     ),
     padu_combine = list(
@@ -905,9 +905,9 @@ ui <- page_sidebar(
           nav_item("nav_padu_hs",      "2.2", "PADU-HS"),
           nav_item("nav_padu_kl",      "2.3", "PADU-KL"),
           nav_item("nav_padu_kh",      "2.4", "PADU-KH"),
-          nav_item("nav_padu_rtp",     "2.5", "PADU-RTp"),
-          nav_item("nav_padu_se",      "2.6", "PADU-SE"),
-          nav_item("nav_padu_ki",      "2.7", "PADU-KI"),
+          nav_item("nav_padu_rtm",     "2.5", "PADU-RTm"),
+          nav_item("nav_padu_aks",     "2.6", "PADU-AKS"),
+          nav_item("nav_padu_kb",      "2.7", "PADU-KB"),
           nav_item("nav_padu_combine", "2.8", "PADU-Kombinasi")
         ),
         accordion_panel(
@@ -1065,8 +1065,8 @@ server <- function(input, output, session) {
     tab_state$observers[[tab_id]] <- NULL
   }
   
-  seq_overlap <- c("overlap", "padu_ke", "padu_hs", "padu_kl", "padu_kh", "padu_rtp", "padu_se", "padu_ki", "padu_combine", "padan", "recommendation_overlaps", "reconcile")
-  seq_adjacent <- c("adjacent", "padu_ke", "padu_hs", "padu_kl", "padu_kh", "padu_rtp", "padu_se", "padu_ki", "padu_combine", "padan", "recommendation_adjacent", "reconcile")
+  seq_overlap <- c("overlap", "padu_ke", "padu_hs", "padu_kl", "padu_kh", "padu_rtm", "padu_aks", "padu_kb", "padu_combine", "padan", "recommendation_overlaps", "reconcile")
+  seq_adjacent <- c("adjacent", "padu_ke", "padu_hs", "padu_kl", "padu_kh", "padu_rtm", "padu_aks", "padu_kb", "padu_combine", "padan", "recommendation_adjacent", "reconcile")
   
   disable_tabs <- function(tabs_to_disable, warning_message) {
     closed_any <- FALSE
@@ -1273,9 +1273,9 @@ server <- function(input, output, session) {
   observeEvent(input$nav_padu_hs,         { add_tab("padu_hs") })
   observeEvent(input$nav_padu_kl,         { add_tab("padu_kl") })
   observeEvent(input$nav_padu_kh,         { add_tab("padu_kh") })
-  observeEvent(input$nav_padu_rtp,        { add_tab("padu_rtp") })
-  observeEvent(input$nav_padu_se,         { add_tab("padu_se") })
-  observeEvent(input$nav_padu_ki,         { add_tab("padu_ki") })
+  observeEvent(input$nav_padu_rtm,        { add_tab("padu_rtm") })
+  observeEvent(input$nav_padu_aks,        { add_tab("padu_aks") })
+  observeEvent(input$nav_padu_kb,         { add_tab("padu_kb") })
   observeEvent(input$nav_padu_combine,    { add_tab("padu_combine") })
   observeEvent(input$nav_padan,           { add_tab("padan") })
   observeEvent(input$nav_recommendation_overlaps,  { add_tab("recommendation_overlaps") })

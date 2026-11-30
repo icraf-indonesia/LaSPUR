@@ -1,5 +1,5 @@
 ---
-title: "PADU-RTP"
+title: "PADU-RTm"
 execute:
   echo: false
   warning: false
@@ -10,7 +10,7 @@ execute:
 source("R/utils.R")
 ```
 
-Analisis **PADU-RTP** (Risiko dan Tekanan) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan ruang berbasis jarak ke kawasan industri dan alur pelayaran serta kepadatan populasi penduduk (`jiwa/ha`) berdasarkan Peta Indeks SERASI.
+Analisis **PADU-RTm** (Risiko dan Tekanan) bertujuan untuk mengidentifikasi dan mengevaluasi keterpaduan ruang berbasis jarak ke kawasan industri dan alur pelayaran serta kepadatan populasi penduduk (`jiwa/ha`) berdasarkan Peta Indeks SERASI.
 
 Pada tahap ini, pengguna menyiapkan **Peta Indeks SERASI**, data **Jarak ke Industri**, data **Jarak ke Alur Pelayaran** (baik berupa data Vektor yang dihitung jaraknya secara otomatis maupun data Raster jarak/Euclidean Distance yang sudah ada), serta data **Kepadatan Populasi Penduduk** (`.tif`).
 
@@ -21,8 +21,8 @@ Pada tahap ini, pengguna menyiapkan **Peta Indeks SERASI**, data **Jarak ke Indu
    $$\text{dist\_pressure\_mean} = \frac{\text{filter\_industry} + \text{filter\_pelayaran}}{2}$$
 2. **Tekanan Kepadatan Penduduk (`popdens_norm`)**:
    Nilai `popdens` (`jiwa/ha`) diekstrak rata-rata per unit perencanaan (`NA` pada wilayah perairan/lepas pantai diisi `0`) dan dinormalisasi min-max lintas unit perencanaan (`0` jika seluruh unit bernilai seragam).
-3. **Indeks PADU-RTp Final (`idx_padu_rtp`)**:
-   $$\text{idx\_padu\_rtp} = \max\left(0,\; 1 - \frac{\text{dist\_pressure\_mean} + \text{popdens\_norm}}{2}\right)$$
+3. **Indeks PADU-RTm Final (`idx_padu_rtm`)**:
+   $$\text{idx\_padu\_rtm} = \max\left(0,\; 1 - \frac{\text{dist\_pressure\_mean} + \text{popdens\_norm}}{2}\right)$$
 
 # Input Mandatory
 
@@ -84,21 +84,21 @@ Pengguna mengunggah data spasial vektor lokasi kawasan industri, dan sistem akan
 
 ```{r}
 create_vector_map(
-  data_path("vector", "padu_rtp", "ST_Industri_training.shp")
+  data_path("vector", "padu_rtm", "ST_Industri_training.shp")
 )
 ```
  
 #### Spesifikasi Teknis
 ```{r}
 get_vector_metadata(
-  data_path("vector", "padu_rtp", "ST_Industri_training.shp")
+  data_path("vector", "padu_rtm", "ST_Industri_training.shp")
 )
 ```
 
 #### Pemeriksaan Data
 ```{r}
 check_vector(
-  data_path("vector", "padu_rtp", "ST_Industri_training.shp")
+  data_path("vector", "padu_rtm", "ST_Industri_training.shp")
 )
 ```
 
@@ -116,21 +116,21 @@ Pengguna mengunggah data raster jarak (Euclidean Distance) kawasan industri yang
 
 ```{r}
 create_raster_map(
-  data_path("raster", "padu_rtp", "EucD_Industri_training.tif")
+  data_path("raster", "padu_rtm", "EucD_Industri_training.tif")
 )
 ```
 
 #### Spesifikasi Teknis
 ```{r}
 get_raster_metadata(
-  data_path("raster", "padu_rtp", "EucD_Industri_training.tif")
+  data_path("raster", "padu_rtm", "EucD_Industri_training.tif")
 )
 ```
 
 #### Pemeriksaan Data
 ```{r}
 check_raster(
-  data_path("raster", "padu_rtp", "EucD_Industri_training.tif")
+  data_path("raster", "padu_rtm", "EucD_Industri_training.tif")
 )
 ```
 
@@ -154,21 +154,21 @@ Pengguna mengunggah data spasial vektor jalur/alur pelayaran, dan sistem akan me
 
 ```{r}
 create_vector_map(
-  data_path("vector", "padu_rtp", "ST_AlurPelayaran_training.shp")
+  data_path("vector", "padu_rtm", "ST_AlurPelayaran_training.shp")
 )
 ```
 
 #### Spesifikasi Teknis
 ```{r}
 get_vector_metadata(
-  data_path("vector", "padu_rtp", "ST_AlurPelayaran_training.shp")
+  data_path("vector", "padu_rtm", "ST_AlurPelayaran_training.shp")
 )
 ```
 
 #### Pemeriksaan Data
 ```{r}
 check_vector(
-  data_path("vector", "padu_rtp", "ST_AlurPelayaran_training.shp")
+  data_path("vector", "padu_rtm", "ST_AlurPelayaran_training.shp")
 )
 ```
 
@@ -186,21 +186,21 @@ Pengguna mengunggah data raster jarak (Euclidean Distance) alur pelayaran yang s
 
 ```{r}
 create_raster_map(
-  data_path("raster", "padu_rtp", "EucD_AlurPl_training.tif")
+  data_path("raster", "padu_rtm", "EucD_AlurPl_training.tif")
 )
 ```
 
 #### Spesifikasi Teknis
 ```{r}
 get_raster_metadata(
-  data_path("raster", "padu_rtp", "EucD_AlurPl_training.tif")
+  data_path("raster", "padu_rtm", "EucD_AlurPl_training.tif")
 )
 ```
 
 #### Pemeriksaan Data
 ```{r}
 check_raster(
-  data_path("raster", "padu_rtp", "EucD_AlurPl_training.tif")
+  data_path("raster", "padu_rtm", "EucD_AlurPl_training.tif")
 )
 ```
 
@@ -220,29 +220,29 @@ Data kepadatan populasi penduduk (`jiwa/ha`) diunggah dalam format raster GeoTIF
 
 ```{r}
 create_raster_map(
-  data_path("raster", "padu_se", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
+  data_path("raster", "padu_aks", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
 )
 ```
 
 #### Spesifikasi Teknis
 ```{r}
 get_raster_metadata(
-  data_path("raster", "padu_se", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
+  data_path("raster", "padu_aks", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
 )
 ```
 
 #### Pemeriksaan Data
 ```{r}
 check_raster(
-  data_path("raster", "padu_se", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
+  data_path("raster", "padu_aks", "population_density_sulteng_2025_100m_Worldpop_v1.tif")
 )
 ```
 
 # Skema Data Output
 
-Hasil analisis PADU-RTp diekspor ke direktori output dalam format **GeoPackage (`idx_padu_rtp.gpkg`)** dan **Spreadsheet Excel (`idx_padu_rtp.xlsx`)** dengan atribut:
+Hasil analisis PADU-RTm diekspor ke direktori output dalam format **GeoPackage (`idx_padu_rtm.gpkg`)** dan **Spreadsheet Excel (`idx_padu_rtm.xlsx`)** dengan atribut:
 
 - `id_pu`: Identifikasi unik unit perencanaan
 - `industry_dist_mean`, `pelayaran_dist_mean`, `popdens`: Nilai rata-rata jarak (m) dan kepadatan penduduk (`jiwa/ha`)
 - `filter_industry`, `filter_pelayaran`, `dist_pressure_mean`, `popdens_norm`: Skor tekanan ternormalisasi (`0`–`1`)
-- `idx_padu_rtp`: Nilai indeks PADU-RTp akhir (`1` = tekanan terendah / kepaduan tertinggi)
+- `idx_padu_rtm`: Nilai indeks PADU-RTm akhir (`1` = tekanan terendah / kepaduan tertinggi)

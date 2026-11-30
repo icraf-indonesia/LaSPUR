@@ -191,14 +191,14 @@ padu_ke_available      <- !is.null(params$result$idx_padu_ke_map)
 padu_hs_available      <- !is.null(params$result$idx_padu_hs_map)
 padu_kl_available      <- !is.null(params$result$idx_padu_kl_map)
 padu_kh_available      <- !is.null(params$result$idx_padu_kh_map)
-padu_rtp_available     <- !is.null(params$result$idx_padu_rtp_map)
-padu_se_available      <- !is.null(params$result$idx_padu_se_map)
-padu_ki_available      <- !is.null(params$result$idx_padu_ki_map)
+padu_rtm_available     <- !is.null(params$result$idx_padu_rtm_map)
+padu_aks_available      <- !is.null(params$result$idx_padu_aks_map)
+padu_kb_available      <- !is.null(params$result$idx_padu_kb_map)
 padu_combine_available <- !is.null(params$result$idx_padu_map)
 
 available_count <- sum(padu_ke_available, padu_hs_available, padu_kl_available,
-                       padu_kh_available, padu_rtp_available, padu_se_available,
-                       padu_ki_available, padu_combine_available)
+                       padu_kh_available, padu_rtm_available, padu_aks_available,
+                       padu_kb_available, padu_combine_available)
 ```
 
 ## Ringkasan Umum
@@ -211,9 +211,9 @@ if (available_count > 0) {
   if (padu_hs_available)      cat("- **PADU-HS (Hidrologi dan Sedimentasi)**\n")
   if (padu_kl_available)      cat("- **PADU-KL (Kawasan Lindung)**\n")
   if (padu_kh_available)      cat("- **PADU-KH (Komposisi Habitat)**\n")
-  if (padu_rtp_available)     cat("- **PADU-RTp (Risiko dan Tekanan)**\n")
-  if (padu_se_available)      cat("- **PADU-SE (Sosial & Ekonomi)**\n")
-  if (padu_ki_available)      cat("- **PADU-KI (Ketahanan Iklim)**\n")
+  if (padu_rtm_available)     cat("- **PADU-RTm (Risiko dan Tekanan Kegiatan)**\n")
+  if (padu_aks_available)      cat("- **PADU-AKS (Aksesibilitas Sosial-Ekonomi)**\n")
+  if (padu_kb_available)      cat("- **PADU-KB (Ketahanan Bencana)**\n")
   if (padu_combine_available) cat("- **PADU-Kombinasi**\n")
 } else {
   cat("*Tidak ada modul PADU yang tersedia dalam laporan ini.*\n")
@@ -264,29 +264,29 @@ render_padu_data_toggle(
 )
 ```
 
-```{r padu-data-rtp, results='asis', eval=padu_rtp_available}
+```{r padu-data-rtm, results='asis', eval=padu_rtm_available}
 render_padu_data_toggle(
   output_dir   = padu_data_output_dir,
-  module_dir   = "Analisis PADU-RTp",
-  title        = "PADU-RTp (Risiko dan Tekanan)",
+  module_dir   = "Analisis PADU-RTm",
+  title        = "PADU-RTm (Risiko dan Tekanan Kegiatan)",
   figure_files = c("jarak_ke_industri.png", "jarak_ke_alur_pelayaran.png")
 )
 ```
 
-```{r padu-data-se, results='asis', eval=padu_se_available}
+```{r padu-data-aks, results='asis', eval=padu_aks_available}
 render_padu_data_toggle(
   output_dir   = padu_data_output_dir,
-  module_dir   = "Analisis PADU-SE",
-  title        = "PADU-SE (Sosial & Ekonomi)",
+  module_dir   = "Analisis PADU-AKS",
+  title        = "PADU-AKS (Aksesibilitas Sosial-Ekonomi)",
   figure_files = c("cahaya_malam.png", "kepadatan_penduduk.png")
 )
 ```
 
-```{r padu-data-ki, results='asis', eval=padu_ki_available}
+```{r padu-data-kb, results='asis', eval=padu_kb_available}
 render_padu_data_toggle(
   output_dir   = padu_data_output_dir,
-  module_dir   = "Analisis PADU-KI",
-  title        = "PADU-KI (Ketahanan Iklim)",
+  module_dir   = "Analisis PADU-KB",
+  title        = "PADU-KB (Ketahanan Bencana)",
   figure_files = c("kerawanan_bencana.png")
 )
 ```
@@ -439,39 +439,39 @@ render_padu_toggle(
 )
 ```
 
-```{r padu-rtp-toggle, results='asis', eval=padu_rtp_available}
+```{r padu-rtm-toggle, results='asis', eval=padu_rtm_available}
 render_padu_toggle(
-  data = params$result$idx_padu_rtp_map,
-  id = "rtp",
-  title = "PADU-RTp (Risiko dan Tekanan)",
+  data = params$result$idx_padu_rtm_map,
+  id = "rtm",
+  title = "PADU-RTm (Risiko dan Tekanan Kegiatan)",
   description = "Menilai kepaduan lingkungan berdasarkan potensi risiko dan tekanan pembangunan.",
-  index_col = "idx_padu_rtp",
-  legend_title = "Indeks PADU-RTp",
-  module_dir = "Analisis PADU-RTp"
+  index_col = "idx_padu_rtm",
+  legend_title = "Indeks PADU-RTm",
+  module_dir = "Analisis PADU-RTm"
 )
 ```
 
-```{r padu-se-toggle, results='asis', eval=padu_se_available}
+```{r padu-aks-toggle, results='asis', eval=padu_aks_available}
 render_padu_toggle(
-  data = params$result$idx_padu_se_map,
-  id = "se",
-  title = "PADU-SE (Sosial & Ekonomi)",
+  data = params$result$idx_padu_aks_map,
+  id = "aks",
+  title = "PADU-AKS (Aksesibilitas Sosial-Ekonomi)",
   description = "Menilai kepaduan wilayah berdasarkan aktivitas sosial dan ekonomi.",
-  index_col = "idx_padu_se",
-  legend_title = "Indeks PADU-SE",
-  module_dir = "Analisis PADU-SE"
+  index_col = "idx_padu_aks",
+  legend_title = "Indeks PADU-AKS",
+  module_dir = "Analisis PADU-AKS"
 )
 ```
 
-```{r padu-ki-toggle, results='asis', eval=padu_ki_available}
+```{r padu-kb-toggle, results='asis', eval=padu_kb_available}
 render_padu_toggle(
-  data = params$result$idx_padu_ki_map,
-  id = "ki",
-  title = "PADU-KI (Ketahanan Iklim)",
+  data = params$result$idx_padu_kb_map,
+  id = "kb",
+  title = "PADU-KB (Ketahanan Bencana)",
   description = "Menilai kepaduan lingkungan berdasarkan ketahanan iklim suatu daerah.",
-  index_col = "idx_padu_ki",
-  legend_title = "Indeks PADU-KI",
-  module_dir = "Analisis PADU-KI"
+  index_col = "idx_padu_kb",
+  legend_title = "Indeks PADU-KB",
+  module_dir = "Analisis PADU-KB"
 )
 ```
 

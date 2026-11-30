@@ -360,7 +360,7 @@ plot_with_autokey(coastal_habitat)
 </details>
 
 <details style='margin-bottom: 20px; border: 1px solid #ddd; border-radius: 5px; padding: 10px;'>
-<summary style='font-weight: bold; font-size: 1.1em; cursor: pointer; padding: 10px; background-color: #f8f9fa; border-radius: 3px; margin: -10px -10px 15px -10px;'>PADU-RTp (Risiko dan Tekanan)</summary>
+<summary style='font-weight: bold; font-size: 1.1em; cursor: pointer; padding: 10px; background-color: #f8f9fa; border-radius: 3px; margin: -10px -10px 15px -10px;'>PADU-RTm (Risiko dan Tekanan Kegiatan)</summary>
 
 ::: {.panel-tabset}
 
@@ -391,7 +391,7 @@ plot_with_autokey(pelayaran)
 </details>
 
 <details style='margin-bottom: 20px; border: 1px solid #ddd; border-radius: 5px; padding: 10px;'>
-<summary style='font-weight: bold; font-size: 1.1em; cursor: pointer; padding: 10px; background-color: #f8f9fa; border-radius: 3px; margin: -10px -10px 15px -10px;'>PADU-KI (Ketahanan Iklim)</summary>
+<summary style='font-weight: bold; font-size: 1.1em; cursor: pointer; padding: 10px; background-color: #f8f9fa; border-radius: 3px; margin: -10px -10px 15px -10px;'>PADU-KB (Ketahanan Bencana)</summary>
 
 ::: {.panel-tabset}
 
@@ -454,7 +454,7 @@ pal <- colorNumeric(
 tbl_cols <- c(
   "id_pu", "stat_pu", "RTRW", "RZWP3K", "area_ha", "area_flag",
   "idx_serasi", "idx_padu_ke", "idx_padu_hs", "idx_padu_kl",
-  "idx_padu_kh", "idx_padu_rtp", "idx_padu_ki",
+  "idx_padu_kh", "idx_padu_rtm", "idx_padu_kb",
   "idx_padu_final", "idx_padan", "recommendation", "decision", "idx_padan_final"
 )
 
@@ -497,8 +497,8 @@ leaf_map <- leaflet(map_data, elementId = "padan-map") |>
       "<b>idx_padu_hs:</b> ", round(idx_padu_hs, 3), "<br>",
       "<b>idx_padu_kl:</b> ", round(idx_padu_kl, 3), "<br>",
       "<b>idx_padu_kh:</b> ", round(idx_padu_kh, 3), "<br>",
-      "<b>idx_padu_rtp:</b> ", round(idx_padu_rtp, 3), "<br>",
-      "<b>idx_padu_ki:</b> ", round(idx_padu_ki, 3), "<br>",
+      "<b>idx_padu_rtm:</b> ", round(idx_padu_rtm, 3), "<br>",
+      "<b>idx_padu_kb:</b> ", round(idx_padu_kb, 3), "<br>",
       "<hr>",
       "<b>idx_padan_final:</b> ", round(idx_padan_final, 3), "<br>",
       "<b>Recommendation:</b> ", recommendation, "<br>",
