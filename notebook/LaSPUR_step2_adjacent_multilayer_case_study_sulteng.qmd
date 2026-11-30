@@ -28,7 +28,7 @@ Notebook ini mengimplementasikan pendekatan baru dalam proses integrasi tata rua
 1.  GeoPackage Multi-Layer (`features`, `pairs`, `eval_units`):
     - `features` (*spatial layer*): 1 baris per poligon unik (`id`) (`RXXX` / `ZXXX`) beserta geometri aslinya
     - `pairs` (*non-spatial table*): 1 baris per `id_pu` berisi atribut `id_rtrw`, `id_rzwp3k`, `id_group`, `length`, `idx_serasi`, `fungsi`, `status_penafisan`, `penafisan_layer`, serta skor PADU dan PADAN.
-    - `eval_units` (*spatial layer*): 1 poligon *cookie-cutter* per `id_pu` dibangun sebagai unit evaluasi langsung untuk seluruh 6 modul PADU aktif (`KE`, `HS`, `KH`, `RTp`, `SE`, `KI`).
+    - `eval_units` (*spatial layer*): 1 poligon *cookie-cutter* per `id_pu` dibangun sebagai unit evaluasi langsung untuk seluruh 6 modul PADU aktif (`KE`, `HS`, `KH`, `RTm`, `AKS`, `KB`).
 2.  Symmetric Adaptive Cookie-Cutter + Voronoi Partitioning (`eval_units`):
     - Jika $\text{Area}_{\text{big}} > 5 \times \text{Area}_{\text{small}}$ (simetris: berlaku baik laut $\gg$ darat maupun darat $\gg$ laut), hanya sisi yang jauh lebih besar yang dipotong di sekitar garis kontak `shared_line`.
     - Radius jangkauan $X$ dihitung dengan *Equivalent Circular Diameter:* $$X = \max\left(100\text{ m},\; 2\sqrt{\frac{A_{\text{small}}}{\pi}}\right)$$untuk menjaga proporsi luas area evaluasi yang akan digunakan dalam perhitungan PADU \~1:1 dengan poligon kecil.
@@ -46,6 +46,7 @@ proj_root <- if (file.exists("R/functions.R")) "." else ".."
 source(file.path(proj_root, "R/functions.R"))
 source(file.path(proj_root, "R/helpers.R"))
 source(file.path(proj_root, "R/adjacent_multilayer.R"))
+source(file.path(proj_root, "R/visualisation.R"))
 
 library(sf)
 library(terra)
@@ -66,7 +67,7 @@ options(future.globals.maxSize = 16 * 1024^3)
 #| eval: false
 
 data_dir   <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Case Study/Sulteng/Data"
-output_dir <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Case Study/Sulteng/Hasil Step 2_v3/"
+output_dir <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Case Study/Sulteng/Hasil Step 2_v5/"
 
 if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
 
@@ -90,25 +91,24 @@ lulc_class_col       <- "LC"
 # PADU-HS
 river_vect_path       <- file.path(data_dir, "02_Analisis PADU-HS/ST_Sungai250k.shp")
 tss_rast_path         <- file.path(data_dir, "02_Analisis PADU-HS/tss_sulteng_2026.tif")
-buffer_radius_hs      <- 5000
 
 # PADU-KH
 coral_vect_path      <- file.path(data_dir, "02_Analisis PADU-KH/AC_Coral_Sulteng.shp")
 seagrass_vect_path   <- file.path(data_dir, "02_Analisis PADU-KH/AC_Seagrass_Sulteng.shp")
 mangrove_vect_path   <- file.path(data_dir, "02_Analisis PADU-KH/mangrove_sulteng.shp")
 
-# PADU-RTp 
+# PADU-RTm 
 industry_euc_dist_path  <- file.path(data_dir, "02_Analisis PADU-RTp/Jarak_ke_titik_pabrik.tif")
 pelayaran_euc_dist_path <- file.path(data_dir, "02_Analisis PADU-RTp/euc_dist_alur_pelayaran_sulteng.tif")
 popdens_map_path        <- file.path(data_dir, "02_Analisis PADU-RTp/population_density_sulteng_2025_50S.tif")
 
-# PADU-SE 
+# PADU-AKS 
 rs_euc_dist_path      <- file.path(data_dir, "02_Analisis PADU-SE/Jarak_ke_rumah_sakit.tif")
 pelabuhan_euc_dist_path <- file.path(data_dir, "02_Analisis PADU-SE/Jarak_ke_pelabuhan.tif")
 pasar_euc_dist_path   <- file.path(data_dir, "02_Analisis PADU-SE/Jarak_ke_pasar_sulteng.tif")
 jalan_euc_dist_path   <- file.path(data_dir, "02_Analisis PADU-SE/Jarak_ke_jalan.tif")
 
-# PADU-KI
+# PADU-KB
 disaster_risk_path   <- file.path(data_dir, "02_Analisis PADU-KI/08_ST_KRB_clim_diss.shp")
 
 # Pembobotan PADU
@@ -116,12 +116,68 @@ padu_idx_weight_path <- NULL
 
 # Legal layer check input
 filter_layers <- list(
-  Kebijakan_1 = file.path(data_dir, "01_Analisis SERASI/Step 2/filter_layer_1.shp"),
-  Kebijakan_2 = file.path(data_dir, "01_Analisis SERASI/Step 2/filter_layer_2.shp")
+  Kebijakan_1 = list(
+    path      = file.path(data_dir, "01_Analisis SERASI/Step 2/filter_layer_1.shp"),
+    class_col = "KELAS"
+  ),
+  Kebijakan_2 = list(
+    path      = file.path(data_dir, "01_Analisis SERASI/Step 2/filter_layer_2.shp"),
+    class_col = "KELAS"
+  )
 )
 
-# Overlapped area with legal layer to be considered
-min_overlap_pct <- 50
+# Economic NPV inputs (optional; set to NULL if not yet available)
+npv_lulc_path                         <- NULL
+matriks_land_distribution_rtrw_path   <- NULL
+matriks_land_distribution_rzwp3k_path <- NULL
+```
+
+```{r configure-parameters}
+#| eval: false
+
+# 1. Compute & Parallel
+use_parallel <- TRUE  # TRUE/FALSE: jalankan proses berat secara paralel
+n_workers    <- 3     # Integer >= 1: jumlah worker CPU (disarankan <= total core - 1)
+
+# 2. Complete SERASI Adjacent Extraction (identifikasi penuh sebelum filter)
+nama_field_rtrw      <- "RTRW"   # Nama kolom kelas pola ruang pada shapefile RTRW
+nama_field_rzwp3k    <- "RZWP3K" # Nama kolom kelas zonasi pada shapefile RZWP3K
+full_min_area_ha     <- 1       # Angka >= 0 (ha): luas minimum poligon saat ekstraksi awal (0 = semua poligon)
+full_filter_serasi_1 <- FALSE    # TRUE/FALSE: FALSE menyimpan seluruh pasangan termasuk idx_serasi == 1 di hasil penuh
+m_precision          <- 1        # Angka > 0 (meter): presisi grid snapping geometri untuk deteksi batas bersentuhan
+snap_tolerance       <- 0.5      # Angka >= 0 (meter): toleransi celah antar-batas saat mengekstrak segmen kontak
+buffer_m             <- 100      # Angka > 0 (meter): radius buffer segmen kontak untuk ekstraksi garis bersentuhan
+
+# 3. Post-SERASI Filter (diterapkan SETELAH identifikasi penuh & penafisan selesai)
+filter_min_area_ha    <- 5     # Angka >= 0 (ha): batas luas minimum poligon RTRW & RZWP3K
+filter_strict_area_gt <- FALSE  # TRUE (> min_area_ha) atau FALSE (>= min_area_ha)
+filter_min_idx_serasi <- 0     # Angka [0, 1]: batas bawah indeks SERASI yang disaring
+filter_max_idx_serasi <- 0.5   # Angka [0, 1]: batas atas indeks SERASI yang disaring (0 - 0.5 = konflik/kurang serasi)
+filter_min_length_m   <- 1500  # Angka >= 0 (meter): panjang segmen kontak minimum (>= 1500 m)
+filter_serasi_1       <- TRUE  # TRUE/FALSE: TRUE membuang pasangan serasi penuh (idx_serasi == 1)
+
+# 4. Penafisan (Legal Layer Flagging — hanya memberi flag, tidak menghapus id_pu sebelum PADU)
+min_overlap_pct     <- 50     # Angka [0, 100): persentase luas tumpang-tindih dengan layer legal untuk flag "Tertapis"
+penafisan_logic     <- "all"  # "any" (salah satu layer > threshold) atau "all" (semua layer > threshold)
+penafisan_strict_gt <- TRUE   # TRUE (> min_overlap_pct) atau FALSE (>= min_overlap_pct)
+penafisan_labels    <- c(excluded = "Area di dalam KRP", included = "Area di luar KRP") # Label status penafisan
+
+# 5. Evaluation Units (Cookie-Cutter + Voronoi)
+ratio_k       <- 5     # Angka > 1: rasio luas poligon besar/kecil untuk memicu pemotongan cookie-cutter
+min_buffer_m  <- 100   # Angka > 0 (meter): radius minimum cookie-cutter di sekitar garis kontak
+use_voronoi   <- TRUE  # TRUE/FALSE: TRUE mempartisi unit evaluasi bertetangga dengan Voronoi agar saling lepas
+sample_step_m <- 100   # Angka > 0 (meter): jarak sampling titik sepanjang garis kontak untuk Voronoi
+
+# 6. PADU Parameters
+buffer_radius_hs   <- 5000        # Angka > 0 (meter): radius penyangga sungai untuk PADU-HS
+tss_good_threshold <- 20          # Angka > 0 (mg/L): ambang batas TSS baik untuk PADU-HS
+se_max_dist        <- 5000        # Angka > 0 (meter): jarak maksimum aksesibilitas fasilitas pada PADU-AKS
+ki_value_col       <- "Kerawanan" # Nama kolom indeks/kelas kerawanan bencana pada shapefile PADU-KB
+ke_normalize       <- TRUE        # TRUE/FALSE: normalisasi skor PADU-KE ke rentang [0, 1]
+
+# 7. PADAN, Penyusunan Alternatif & Rekonsiliasi
+alpha <- 0.5  # Angka [0, 1]: bobot idx_serasi pada idx_padan (1 - alpha = bobot idx_padu_final)
+n_alt <- 5L   # Integer >= 1: jumlah opsi zona alternatif teratas per id_pu di dropdown Excel
 ```
 
 # Step 2: Ekstraksi, penafisan, & pembangunan multi-layer SERASI
@@ -140,22 +196,25 @@ run_timed_step("SERASI - Load Data", {
   matriks_serasi   <-  load_validate_matrix_table(matriks_serasi_path, title = "serasi")
 })
 
-# Identify adjacent pairs
-adj_contacts <- run_timed_step("SERASI - extract_adjacent_contacts", {
+# 1. Complete adjacent identification (no area/index/length filter yet)
+adj_contacts <- run_timed_step("SERASI - extract_adjacent_contacts (Full)", {
   extract_adjacent_contacts(
-    rtrw           = rtrw_vect,
-    rzwp           = rzwp3k_vect,
-    min_area_ha    = 1,
-    m_precision    = 1,
-    snap_tolerance = 0.5,
-    buffer_m       = 100,
-    parallel       = TRUE,
-    workers        = 4
+    rtrw              = rtrw_vect,
+    rzwp              = rzwp3k_vect,
+    min_area_ha       = full_min_area_ha,
+    strict_area_gt    = FALSE,
+    nama_field_rtrw   = nama_field_rtrw,
+    nama_field_rzwp   = nama_field_rzwp3k,
+    m_precision       = m_precision,
+    snap_tolerance    = snap_tolerance,
+    buffer_m          = buffer_m,
+    parallel          = use_parallel,
+    workers           = n_workers
   )
 })
 
-# Merge administration map to adjacent map
-adj_enriched <- run_timed_step("SERASI - enrich_adjacent_pairs", {
+# 2. Enrich complete SERASI pairs (keep all pairs before filtering)
+adj_enriched <- run_timed_step("SERASI - enrich_adjacent_pairs (Full)", {
   enrich_adjacent_pairs(
     adj_obj          = adj_contacts,
     matriks_serasi   = matriks_serasi,
@@ -163,52 +222,68 @@ adj_enriched <- run_timed_step("SERASI - enrich_adjacent_pairs", {
     rzwp3k_prioritas = rzwp3k_prioritas,
     admin_sf         = admin_vect,
     admin_col        = admin_col,
-    filter_serasi_1  = TRUE
+    filter_serasi_1  = full_filter_serasi_1
   )
 })
 
-# Legal area check and flag
-adj_flagged <- run_timed_step("SERASI - Penafisan (flag + filter + export audit)", {
+# 3. Legal area check & flag on complete SERASI (no removal of id_pu)
+adj_flagged <- run_timed_step("SERASI - Penafisan Full (flag + count layers + export)", {
   flagged <- flag_adjacent_pu_filters(
     x               = adj_enriched,
     filter_layers   = filter_layers,
-    min_overlap_pct = min_overlap_pct
+    min_overlap_pct = min_overlap_pct,
+    logic           = penafisan_logic,
+    strict_gt       = penafisan_strict_gt,
+    status_labels   = penafisan_labels
   )
   print(table(flagged$pairs$status_penafisan))
+  print(table(flagged$pairs$n_penafisan_layers))
 
-  serasi_flagged_gpkg <-  file.path(output_dir, "idx_serasi_adjacent_flagged.gpkg")
-  serasi_flagged_xlsx <-  file.path(output_dir, "idx_serasi_adjacent_flagged.xlsx")
+  serasi_full_gpkg <- file.path(output_dir, "idx_serasi_adjacent.gpkg")
+  serasi_full_xlsx <- file.path(output_dir, "idx_serasi_adjacent.xlsx")
   write_adjacent_multilayer_gpkg(
-    gpkg_path       = serasi_flagged_gpkg,
+    gpkg_path       = serasi_full_gpkg,
     features_sf     = flagged$features,
     pairs_df        = flagged$pairs,
     shared_lines_sf = flagged$shared_lines
   )
-  openxlsx::write.xlsx(flagged$pairs, serasi_flagged_xlsx)
+  openxlsx::write.xlsx(flagged$pairs, serasi_full_xlsx)
   flagged
 })
 
-# Filter PU within legal area
-adj_filtered <- filter_serasi_penafisan(adj_flagged)
+# 4. Post-SERASI filter (area > 5 ha, idx_serasi 0-0.5, length >= 1500 m)
+adj_filtered <- run_timed_step("SERASI - Post-SERASI Filter", {
+  filtered <- filter_adjacent_serasi(
+    adj_obj         = adj_flagged,
+    min_area_ha     = filter_min_area_ha,
+    strict_area_gt  = filter_strict_area_gt,
+    min_idx_serasi  = filter_min_idx_serasi,
+    max_idx_serasi  = filter_max_idx_serasi,
+    min_length_m    = filter_min_length_m,
+    filter_serasi_1 = filter_serasi_1
+  )
+  cat(sprintf("Pairs full: %d -> Pairs filtered: %d\n", nrow(adj_flagged$pairs), nrow(filtered$pairs)))
+  filtered
+})
 
-# Construct evaluation units as a cookie cutter to calculate PADUs for each PU
+# 5. Construct evaluation units for filtered id_pu (Tertapis & Dilibatkan) to calculate PADU
 adj_ml <- run_timed_step("SERASI - build_eval_units (Cookie-Cutter + Voronoi)", {
   build_eval_units(
     adj_enriched  = adj_filtered,
-    ratio_k       = 5,
-    min_buffer_m  = 100,
-    use_voronoi   = TRUE,
-    sample_step_m = 100,
-    parallel      = TRUE,
-    workers       = 4
+    ratio_k       = ratio_k,
+    min_buffer_m  = min_buffer_m,
+    use_voronoi   = use_voronoi,
+    sample_step_m = sample_step_m,
+    parallel      = use_parallel,
+    workers       = n_workers
   )
 })
 
-# Write result
-serasi_ml_gpkg <- file.path(output_dir, "idx_serasi_adjacent_multilayer.gpkg")
-serasi_ml_xlsx <- file.path(output_dir, "idx_serasi_adjacent.xlsx")
+# Write filtered SERASI + eval_units result
+serasi_ml_gpkg <- file.path(output_dir, "idx_serasi_adjacent_filtered.gpkg")
+serasi_ml_xlsx <- file.path(output_dir, "idx_serasi_adjacent_filtered.xlsx")
 
-run_timed_step("SERASI - Export Multi-Layer GPKG & XLSX", {
+run_timed_step("SERASI - Export Filtered Multi-Layer GPKG & XLSX", {
   write_adjacent_multilayer_gpkg(
     gpkg_path     = serasi_ml_gpkg,
     features_sf   = adj_ml$features,
@@ -218,47 +293,78 @@ run_timed_step("SERASI - Export Multi-Layer GPKG & XLSX", {
   openxlsx::write.xlsx(adj_ml$pairs, serasi_ml_xlsx)
 })
 
-save_timing_log(output_dir)
+save_timing_log(output_dir, "processing_time_log.txt")
 sf::st_layers(serasi_ml_gpkg)
 ```
 
-# Step 3: Hitung ringkasan kasus bertetangga
+# Step 3: Hitung ringkasan kasus bertetangga, ekspor tabel ringkasan & plot bipartit
 
 ```{r diagnostics-and-viz}
 #| eval: false
+#| fig-width: 10
+#| fig-height: 7
 
 ml <- read_adjacent_multilayer_gpkg(serasi_ml_gpkg)
+if (!exists("adj_flagged") || !all(c("features", "pairs", "shared_lines") %in% names(adj_flagged))) {
+  full_gpkg <- file.path(output_dir, "idx_serasi_adjacent.gpkg")
+  adj_flagged <- list(
+    features     = sf::st_read(full_gpkg, layer = "features",     quiet = TRUE),
+    pairs        = tibble::as_tibble(sf::st_read(full_gpkg, layer = "pairs", quiet = TRUE)),
+    shared_lines = sf::st_read(full_gpkg, layer = "shared_lines", quiet = TRUE)
+  )
+}
 
 cat(sprintf("Unique features (layers 'features') : %d poligon\n", nrow(ml$features)))
 cat(sprintf("Total pairs (layers 'pairs')        : %d pasangan\n", nrow(ml$pairs)))
 cat(sprintf("Eval units (layers 'eval_units')    : %d cookie-cutter\n", nrow(ml$eval_units)))
 cat(sprintf("Ukuran GPKG multi-layer             : %.2f MB\n", file.info(serasi_ml_gpkg)$size / 1024^2))
 
-# Summarize
+# Summarize with separated RTRW & RZWP3K evaluation areas
 print(table(ml$pairs$clipped_side))
-summary(ml$pairs[, c("area_ha_rtrw", "area_ha_rzwp3k", "clip_radius_m", "area_eval_ha")])
+summary(ml$pairs[, c("area_ha_rtrw", "area_ha_rzwp3k", "clip_radius_m",
+                     "area_eval_rtrw_ha", "area_eval_rzwp3k_ha")])
 
-# Summary visualisation
+# Export multi-sheet summary workbook (All Data vs Filtered vs Groups)
+summary_xlsx <- file.path(output_dir, "idx_serasi_summary.xlsx")
+export_serasi_summary_tables(
+  full_pairs     = adj_flagged$pairs,
+  filtered_pairs = ml$pairs,
+  output_path    = summary_xlsx
+)
+cat("Summary tables tersimpan di:", summary_xlsx, "\n")
+
+# Export bipartite PNGs for all id_group in the full (unfiltered) SERASI dataset
+bipartite_dir <- file.path(output_dir, "bipartite_plots")
+write_id_group_bipartite_plots(
+  map     = adj_flagged$pairs,
+  out_dir = bipartite_dir
+)
+cat("Bipartite plots tersimpan di:", bipartite_dir, "\n")
+
+# Export per-group diagnostic maps (inset, north arrow, grey basemap, id_pu legend) for ALL groups
+if (!exists("rtrw_vect"))   rtrw_vect   <- load_and_validate_shapefile(rtrw_path)
+if (!exists("rzwp3k_vect")) rzwp3k_vect <- load_and_validate_shapefile(rzwp3k_path)
+
+group_maps_dir <- file.path(output_dir, "group_maps")
+group_map_files <- write_id_group_maps(
+  adj_full      = adj_flagged,
+  eval_units_sf = ml$eval_units,
+  out_dir       = group_maps_dir,
+  rtrw_full     = rtrw_vect,
+  rzwp3k_full   = rzwp3k_vect,
+  use_basemap   = TRUE
+)
+cat("Group maps tersimpan di:", group_maps_dir, "\n")
+
+# Preview the largest group's map in the notebook
 top_group <- ml$pairs %>%
   dplyr::count(id_group, sort = TRUE) %>%
   dplyr::slice(1) %>%
   dplyr::pull(id_group)
-
-grp_pairs <- ml$pairs %>% dplyr::filter(id_group == top_group)
-grp_eval  <- ml$eval_units %>% dplyr::filter(id_group == top_group)
-grp_feats <- ml$features %>%
-  dplyr::filter(id %in% unique(c(grp_pairs$id_rtrw, grp_pairs$id_rzwp3k)))
-
-ggplot() +
-  geom_sf(data = grp_feats, aes(fill = source), alpha = 0.15, color = "#475569", linewidth = 0.4) +
-  geom_sf(data = grp_eval, aes(color = factor(id_pu)), fill = NA, linewidth = 0.9) +
-  labs(
-    title = sprintf("id_group = %d (%d pasangan bertetangga)", top_group, nrow(grp_pairs)),
-    subtitle = "Garis berwarna = eval_units terpartisi Voronoi; arsiran = features unik asli",
-    fill = "Sumber Layer", color = "id_pu"
-  ) +
-  theme_minimal() +
-  theme(legend.position = "bottom")
+top_map_path <- file.path(group_maps_dir, sprintf("group_map_%s.png", top_group))
+if (file.exists(top_map_path)) {
+  knitr::include_graphics(top_map_path)
+}
 ```
 
 # Step 4: Perhitungan indeks PADU & PADAN
@@ -290,7 +396,7 @@ idx_padu_kh <- run_timed_step("PADU-KH", {
 
   idx_padu_kh_map <-  .run_with_parallel_fallback(
     "PADU-KH",
-    function() calculate_overlay_pct(pu = eval_pu, overlay_area = coastal_habitat, title = "coastal_habitat", parallel = TRUE,  workers = 4),
+    function() calculate_overlay_pct(pu = eval_pu, overlay_area = coastal_habitat, title = "coastal_habitat", parallel = use_parallel, workers = n_workers),
     function() calculate_overlay_pct(pu = eval_pu, overlay_area = coastal_habitat, title = "coastal_habitat", parallel = FALSE)
   ) %>%
     dplyr::mutate(idx_padu_kh = coastal_habitat_pct / 100)
@@ -307,51 +413,51 @@ idx_padu_hs <- run_timed_step("PADU-HS", {
     river_vect         = river_vect,
     tss_rast           = tss_rast,
     buffer_radius      = buffer_radius_hs,
-    tss_good_threshold = 20
+    tss_good_threshold = tss_good_threshold
   )
   padu_hs$idx_padu_hs %>% dplyr::select(id_pu, idx_padu_hs)
 })
 
-# Calculate PADU-RTp
-idx_padu_rtp <- run_timed_step("PADU-RTp", {
+# Calculate PADU-RTm
+idx_padu_rtm <- run_timed_step("PADU-RTm", {
   industry_euc_dist  <- load_and_validate_raster(industry_euc_dist_path)
   pelayaran_euc_dist <- load_and_validate_raster(pelayaran_euc_dist_path)
   popdens_rast       <- load_and_validate_raster(popdens_map_path)
-  padu_rtp <-  calculate_padu_rtp(
+  padu_rtm <-  calculate_padu_rtm(
     idx_serasi_map     = eval_pu,
     industry_euc_dist  = industry_euc_dist,
     pelayaran_euc_dist = pelayaran_euc_dist,
     popdens_rast       = popdens_rast
   )
-  padu_rtp$idx_padu_rtp %>% dplyr::select(id_pu, idx_padu_rtp)
+  padu_rtm$idx_padu_rtm %>% dplyr::select(id_pu, idx_padu_rtm)
 })
 
-# Calculate PADU-SE
-idx_padu_se <- run_timed_step("PADU-SE", {
+# Calculate PADU-AKS
+idx_padu_aks <- run_timed_step("PADU-AKS", {
   facilities <- list(
-    build_facility_layer("Rumah Sakit", rs_euc_dist_path,      fac_type = "raster", pu = eval_pu, max_dist = 5000),
-    build_facility_layer("Pelabuhan",     pelabuhan_euc_dist_path, fac_type = "raster", pu = eval_pu, max_dist = 5000),
-    build_facility_layer("Pasar",       pasar_euc_dist_path,   fac_type = "raster", pu = eval_pu, max_dist = 5000),
-    build_facility_layer("Jalan",       jalan_euc_dist_path,   fac_type = "raster", pu = eval_pu, max_dist = 5000)
+    build_facility_layer("Rumah Sakit", rs_euc_dist_path,        fac_type = "raster", pu = eval_pu, max_dist = se_max_dist),
+    build_facility_layer("Pelabuhan",   pelabuhan_euc_dist_path, fac_type = "raster", pu = eval_pu, max_dist = se_max_dist),
+    build_facility_layer("Pasar",       pasar_euc_dist_path,     fac_type = "raster", pu = eval_pu, max_dist = se_max_dist),
+    build_facility_layer("Jalan",       jalan_euc_dist_path,     fac_type = "raster", pu = eval_pu, max_dist = se_max_dist)
   )
-  padu_se <-  calculate_padu_se(
+  padu_aks <-  calculate_padu_aks(
     idx_serasi_map     = eval_pu,
     facilities         = facilities,
     id_col             = "id_pu",
     keep_intermediates = TRUE
   )
-  padu_se$idx_padu_se %>% dplyr::select(id_pu, idx_padu_se)
+  padu_aks$idx_padu_aks %>% dplyr::select(id_pu, idx_padu_aks)
 })
 
-# Calculate PADU-KI
-idx_padu_ki <- run_timed_step("PADU-KI", {
+# Calculate PADU-KB
+idx_padu_kb <- run_timed_step("PADU-KB", {
   disaster_risk_vect <- load_and_validate_shapefile(disaster_risk_path) %>% sf::st_make_valid()
-  padu_ki <-  .run_with_parallel_fallback(
-    "PADU-KI",
-    function() calculate_padu_ki(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = "Kerawanan", parallel = TRUE,  workers = 4),
-    function() calculate_padu_ki(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = "Kerawanan", parallel = FALSE)
+  padu_kb <-  .run_with_parallel_fallback(
+    "PADU-KB",
+    function() calculate_padu_kb(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = ki_value_col, parallel = use_parallel, workers = n_workers),
+    function() calculate_padu_kb(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = ki_value_col, parallel = FALSE)
   )
-  padu_ki$idx_padu_ki %>% dplyr::select(id_pu, idx_padu_ki)
+  padu_kb$idx_padu_kb %>% dplyr::select(id_pu, idx_padu_kb)
 })
 
 # Calculate PADU-KE
@@ -366,7 +472,7 @@ idx_padu_ke <- run_timed_step("PADU-KE", {
 
   lulc_adjacencies <- .run_with_parallel_fallback(
     "PADU-KE",
-    function() calculate_lulc_adjacency(lulc_vect, eval_pu, id_col = "id_pu", class_col = lulc_id_col, parallel = TRUE,  workers = 4),
+    function() calculate_lulc_adjacency(lulc_vect, eval_pu, id_col = "id_pu", class_col = lulc_id_col, parallel = use_parallel, workers = n_workers),
     function() calculate_lulc_adjacency(lulc_vect, eval_pu, id_col = "id_pu", class_col = lulc_id_col, parallel = FALSE)
   )
   padu_ke <-  calculate_padu_ke(
@@ -374,12 +480,12 @@ idx_padu_ke <- run_timed_step("PADU-KE", {
     lulc_ref         = lulc_ref,
     lulc_adjacencies = lulc_adjacencies,
     idx_serasi_map   = eval_pu,
-    normalize        = TRUE
+    normalize        = ke_normalize
   )
   padu_ke$idx_padu_ke %>% dplyr::select(id_pu, idx_padu_ke)
 })
 
-save_timing_log(output_dir)
+save_timing_log(output_dir, "processing_time_log.txt")
 ```
 
 ## Step 4.1. Perhitungan indeks PADU kombinasi & indeks PADAN
@@ -391,7 +497,7 @@ run_timed_step("PADU-Kombinasi & PADAN", {
   padu_idx_weight <-  if (is.null(padu_idx_weight_path)) NULL else load_and_validate_table(padu_idx_weight_path)
   padu_list <- list(
     idx_padu_ke, idx_padu_hs, idx_padu_kh,
-    idx_padu_rtp, idx_padu_se, idx_padu_ki
+    idx_padu_rtm, idx_padu_aks, idx_padu_kb
   )
 
   # Calculate composite value of PADU
@@ -401,7 +507,6 @@ run_timed_step("PADU-Kombinasi & PADAN", {
     padu_idx_weight = padu_idx_weight
   )
 
-  alpha <-  0.5
   idx_padan_eval <-  idx_padu_eval %>%
     dplyr::mutate(
       idx_padan = (alpha * idx_serasi) + ((1 - alpha) * idx_padu_final)
@@ -415,8 +520,8 @@ run_timed_step("PADU-Kombinasi & PADAN", {
   pairs_padan <-  ml$pairs %>%
     dplyr::left_join(score_tbl, by = "id_pu")
 
-  padan_ml_gpkg <-  file.path(output_dir, "idx_padan_multilayer.gpkg")
-  padan_ml_xlsx <-  file.path(output_dir, "idx_padan.xlsx")
+  padan_ml_gpkg <-  file.path(output_dir, "idx_padan_adjacent.gpkg")
+  padan_ml_xlsx <-  file.path(output_dir, "idx_padan_adjacent.xlsx")
 
   write_adjacent_multilayer_gpkg(
     gpkg_path     = padan_ml_gpkg,
@@ -427,7 +532,7 @@ run_timed_step("PADU-Kombinasi & PADAN", {
   openxlsx::write.xlsx(pairs_padan, padan_ml_xlsx)
 })
 
-timing_summary <- save_timing_log(output_dir)
+timing_summary <- save_timing_log(output_dir, "processing_time_log.txt")
 print(timing_summary)
 
 sf::st_layers(padan_ml_gpkg)
@@ -435,7 +540,185 @@ head(pairs_padan[, c("id_pu", "id_rtrw", "id_rzwp3k", "clipped_side", "clip_radi
                      "idx_serasi", "idx_padu_final", "idx_padan")])
 ```
 
-# Step 6. Visualisasi hasil
+# Step 5: Penyusunan Alternatif
+
+Untuk menentukan opsi zona alternatif secara manual sebelum rekomendasi akhir: buka `alternative_selection.xlsx`, pilih kelas pada kolom `alt_RTRW` / `alt_RZWP3K` (baris berstatus `Tertapis` tetap terkunci ke layer legal saat evaluasi), lalu simpan sebagai `alternative_selection_filled.xlsx` dan jalankan ulang chunk ini. Setelah itu, tinjau `reconcilliation_selection.xlsx` dan isi keputusan final pada kolom `user_decision_rtrw` dan `user_decision_rzwp3k` (termasuk menyelesaikan `Konflik Kebijakan` jika ada) sebelum menjalankan Step 6.
+
+```{r run-penyusunan-alternatif-multilayer}
+#| eval: false
+
+if (!exists("pairs_padan")) {
+  ml_padan <- read_adjacent_multilayer_gpkg(file.path(output_dir, "idx_padan_adjacent.gpkg"))
+  pairs_padan <- ml_padan$pairs
+} else {
+  ml_padan <- read_adjacent_multilayer_gpkg(file.path(output_dir, "idx_padan_adjacent.gpkg"))
+}
+if (!exists("matriks_serasi"))   matriks_serasi   <- load_validate_matrix_table(matriks_serasi_path, title = "serasi")
+if (!exists("rtrw_prioritas"))   rtrw_prioritas   <- load_and_validate_table(acuan_rtrw_path)
+if (!exists("rzwp3k_prioritas")) rzwp3k_prioritas <- load_and_validate_table(acuan_rzwp3k_path)
+
+npv_lulc <- if (!is.null(npv_lulc_path) && file.exists(npv_lulc_path)) load_and_validate_table(npv_lulc_path) else NULL
+matriks_land_distribution_rtrw <- if (!is.null(matriks_land_distribution_rtrw_path) && file.exists(matriks_land_distribution_rtrw_path)) {
+  load_validate_matrix_table(matriks_land_distribution_rtrw_path)
+} else NULL
+matriks_land_distribution_rzwp3k <- if (!is.null(matriks_land_distribution_rzwp3k_path) && file.exists(matriks_land_distribution_rzwp3k_path)) {
+  load_validate_matrix_table(matriks_land_distribution_rzwp3k_path)
+} else NULL
+
+# 1. Ekspor Excel dropdown pilihan zona alternatif (alternative_selection.xlsx)
+eval_pairs_sf <- sf::st_sf(
+  pairs_padan,
+  geometry = sf::st_geometry(ml_padan$eval_units[match(pairs_padan$id_pu, ml_padan$eval_units$id_pu), ])
+)
+
+alternative_zones <- run_timed_step("Penyusunan Alternatif - Ekspor Dropdown Excel", {
+  determine_alternative_zones(
+    idx_padan_map_filter = eval_pairs_sf,
+    serasi_matrix        = matriks_serasi,
+    n_alt                = n_alt,
+    step                 = "step2",
+    output_dir           = output_dir,
+    file_name            = "alternative_selection.xlsx"
+  )
+})
+
+# Baca kembali pilihan alternatif pengguna (simpan sebagai *_filled.xlsx setelah mengisi alt_RTRW / alt_RZWP3K)
+alt_filled_path <- file.path(output_dir, "alternative_selection_filled.xlsx")
+alt_raw_path    <- file.path(output_dir, "alternative_selection.xlsx")
+alt_table <- if (file.exists(alt_filled_path)) {
+  load_and_validate_table(alt_filled_path)
+} else if (file.exists(alt_raw_path)) {
+  load_and_validate_table(alt_raw_path)
+} else {
+  NULL
+}
+
+# 2. Evaluasi rekomendasi alternatif + kunci layer legal (Tertapis) + NPV opsional
+pairs_alternatif <- run_timed_step("Penyusunan Alternatif Multilayer", {
+  prepare_multilayer_alternatives(
+    pairs_padan                      = pairs_padan,
+    matriks_serasi                   = matriks_serasi,
+    rtrw_prioritas                   = rtrw_prioritas,
+    rzwp3k_prioritas                 = rzwp3k_prioritas,
+    alt_table                        = alt_table,
+    npv_lulc                         = npv_lulc,
+    matriks_land_distribution_rtrw   = matriks_land_distribution_rtrw,
+    matriks_land_distribution_rzwp3k = matriks_land_distribution_rzwp3k,
+    alpha                            = alpha,
+    n_alt                            = n_alt
+  )
+})
+
+print(table(pairs_alternatif$recommendation))
+head(pairs_alternatif[, c("id_pu", "status_penafisan", "n_penafisan_layers",
+                          "RTRW_locked", "RZWP3K_locked", "recommendation",
+                          "RTRW_new", "RZWP3K_new", "idx_padan", "idx_padan_new")])
+
+# Ekspor tabel negosiasi Excel (isi kolom user_decision_rtrw & user_decision_rzwp3k sebelum Step 6)
+generate_reconciliation_excel(
+  recon_map         = pairs_alternatif,
+  rtrw_prioritas    = rtrw_prioritas,
+  rzwp3k_prioritas  = rzwp3k_prioritas,
+  output_dir        = output_dir,
+  step              = 2,
+  file_name         = "reconcilliation_selection.xlsx",
+  dissolve_adjacent = FALSE
+)
+```
+
+# Step 6: Rekonsiliasi & Integrasi Spasial Akhir
+
+```{r run-rekonsiliasi-multilayer}
+#| eval: false
+
+if (!exists("rtrw_vect"))   rtrw_vect   <- load_and_validate_shapefile(rtrw_path)
+if (!exists("rzwp3k_vect")) rzwp3k_vect <- load_and_validate_shapefile(rzwp3k_path)
+if (!exists("ml_padan"))    ml_padan    <- read_adjacent_multilayer_gpkg(file.path(output_dir, "idx_padan_adjacent.gpkg"))
+
+recon_table_filled <- file.path(output_dir, "reconcilliation_selection.xlsx")
+
+reconciled_res <- run_timed_step("Rekonsiliasi Multilayer (Poligon Asli SERASI)", {
+  reconcile_multilayer_step2(
+    recon_table_path  = recon_table_filled,
+    ml_obj            = ml_padan,
+    rtrw_vect         = rtrw_vect,
+    rzwp3k_vect       = rzwp3k_vect,
+    matriks_serasi    = matriks_serasi,
+    nama_field_rtrw   = nama_field_rtrw,
+    nama_field_rzwp3k = nama_field_rzwp3k,
+    alpha             = alpha
+  )
+})
+
+cat("Ringkasan status rekonsiliasi RTRW:\n")
+print(table(reconciled_res$rtrw_harmonized$Reconcile))
+cat("Ringkasan status rekonsiliasi RZWP3K:\n")
+print(table(reconciled_res$rzwp3k_harmonized$Reconcile))
+cat(sprintf("Konflik multi-pasangan RTRW   : %d poligon\n", nrow(reconciled_res$conflicts_rtrw)))
+cat(sprintf("Konflik multi-pasangan RZWP3K : %d poligon\n", nrow(reconciled_res$conflicts_rzwp3k)))
+
+# Simpan luaran peta RTRW & RZWP3K terrekonsiliasi
+sf::st_write(reconciled_res$rtrw_harmonized,   file.path(output_dir, "RTRW_reconciled.gpkg"),   append = FALSE, quiet = TRUE)
+sf::st_write(reconciled_res$rzwp3k_harmonized, file.path(output_dir, "RZWP3K_reconciled.gpkg"), append = FALSE, quiet = TRUE)
+save_timing_log(output_dir, "processing_time_log.txt")
+```
+
+# Step 6.1. Ekspor Ringkasan Excel per `id_pu` (1 PU = 1 File `.xlsx` + Peta & Inset)
+
+Tentukan `target_id_pu` dan/atau `target_id_group` untuk mengekspor satu file `.xlsx` per `id_pu` ke folder `id_pu_summary_xlsx` (lengkap dengan tabel bergaya 2-panel, peta awal/rekonsiliasi, dan peta lokasi keseluruhan). Jika keduanya `NULL`, seluruh `id_pu` diekspor.
+
+```{r export-id-pu-summary-excel}
+#| eval: false
+
+# Isi salah satu atau keduanya (filter union: id_pu %in% target_id_pu | id_group %in% target_id_group)
+# Biarkan NULL untuk mengekspor semua id_pu yang ada
+target_id_pu    <- 2382
+target_id_group <- NULL
+
+if (!exists("ml_padan"))    ml_padan    <- read_adjacent_multilayer_gpkg(file.path(output_dir, "idx_padan_adjacent.gpkg"))
+if (!exists("rtrw_vect"))   rtrw_vect   <- load_and_validate_shapefile(rtrw_path)
+if (!exists("rzwp3k_vect")) rzwp3k_vect <- load_and_validate_shapefile(rzwp3k_path)
+
+# Gabungkan pairs_padan / pairs_alternatif dengan keputusan user dari reconcilliation_selection.xlsx
+summary_pairs_df <- if (exists("pairs_alternatif")) pairs_alternatif else ml_padan$pairs
+recon_xlsx_path  <- file.path(output_dir, "reconcilliation_selection.xlsx")
+if (file.exists(recon_xlsx_path)) {
+  recon_tbl <- tibble::as_tibble(openxlsx::read.xlsx(recon_xlsx_path))
+  dec_cols  <- intersect(c("id_pu", "user_decision_rtrw", "user_decision_rzwp3k"), names(recon_tbl))
+  if ("id_pu" %in% dec_cols && length(dec_cols) > 1L) {
+    summary_pairs_df <- summary_pairs_df %>%
+      dplyr::select(-dplyr::any_of(setdiff(dec_cols, "id_pu"))) %>%
+      dplyr::left_join(recon_tbl[, dec_cols, drop = FALSE], by = "id_pu")
+  }
+}
+
+rtrw_rec_sf <- if (exists("reconciled_res")) reconciled_res$rtrw_harmonized else {
+  p <- file.path(output_dir, "RTRW_reconciled.gpkg")
+  if (file.exists(p)) sf::st_read(p, quiet = TRUE) else NULL
+}
+rzwp3k_rec_sf <- if (exists("reconciled_res")) reconciled_res$rzwp3k_harmonized else {
+  p <- file.path(output_dir, "RZWP3K_reconciled.gpkg")
+  if (file.exists(p)) sf::st_read(p, quiet = TRUE) else NULL
+}
+
+pu_xlsx_dir <- file.path(output_dir, "id_pu_summary_xlsx")
+export_id_pu_summary_excel(
+  pairs_df          = summary_pairs_df,
+  ml_obj            = ml_padan,
+  rtrw_orig         = rtrw_vect,
+  rzwp3k_orig       = rzwp3k_vect,
+  rtrw_rec          = rtrw_rec_sf,
+  rzwp3k_rec        = rzwp3k_rec_sf,
+  nama_field_rtrw   = nama_field_rtrw,
+  nama_field_rzwp3k = nama_field_rzwp3k,
+  target_id_pu      = target_id_pu,
+  target_id_group   = target_id_group,
+  out_dir           = pu_xlsx_dir,
+  dpi               = 150
+)
+```
+
+# Step 7. Visualisasi hasil
 
 ```{r visualize-padu-padan-radial}
 #| eval: false
@@ -447,7 +730,7 @@ padu_radial_widget <- plot_padu_radial_widget(
   id_col          = "id_pu"
 )
 
-padu_radial_html <- file.path(output_dir, "padu_padan_sunburst.html")
+padu_radial_html <- file.path(output_dir, "idx_hierarchy_plot.html")
 htmltools::save_html(
   html = padu_radial_widget,
   file = padu_radial_html
