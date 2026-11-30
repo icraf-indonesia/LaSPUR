@@ -2381,173 +2381,211 @@ extract_raster_to_sf <- function(pu, rast, id_col, new_col = NULL, na.rm = TRUE,
   return(pu)
 }
 
-#' Calculate PADU-HS Index from Estuarine Distance and TSS
+#' Calculate PADU-HS Index from River Buffer Qualification and Qualified TSS
 #'
 #' @description
-#' Computes the PADU-HS index for each spatial unit by combining normalized
-#' estuarine Euclidean distance and TSS (Total Suspended Solids) values.
+#' Computes the PADU-HS (Hydrology and Sedimentation) index for each Planning Unit
+#' in three sequential steps:
+#' \enumerate{
+#'   \item \strong{River Buffer Qualification (`river_index`)}: Buffers `river_vect`
+#'     by `buffer_radius` meters in a metric CRS. Planning Units intersecting the
+#'     buffer receive `river_index = 1`; non-overlapping units receive `NA_real_`.
+#'   \item \strong{Qualified-Only TSS Extraction & Normalization (`tss_mean`, `tss_index`)}:
+#'     Extracts area-weighted mean TSS (`tss_mean`, `fill_na = NA_real_`) exclusively
+#'     for Planning Units with `river_index == 1`. Computes `min_tss` and `max_tss`
+#'     strictly from Qualified Planning Units (non-`NA` `tss_mean`) and applies
+#'     inverted min-max normalization `(max_tss - tss_mean) / (max_tss - min_tss)`
+#'     clamped to `[0, 1]`. When `max_tss == min_tss`, evaluates `tss_mean` against
+#'     `tss_good_threshold` via `clamp(1 - tss_mean / (2 * tss_good_threshold), 0, 1)`.
+#'   \item \strong{Final Index (`idx_padu_hs`)}: Computes `(river_index + tss_index) / 2`
+#'     in `[0.5, 1.0]` for Qualified Planning Units and propagates `NA_real_` otherwise.
+#' }
 #'
-#' @param idx_serasi_map `sf` data frame containing the spatial units
-#'   (e.g., administrative polygons) with an identifier column.
-#' @param estuari_euc_dist `SpatRaster` or `RasterLayer` of Euclidean distances
-#'   to estuarine areas.
-#' @param tss_rast `SpatRaster` or `RasterLayer` of TSS values.
-#' @param id_col Character. Name of the identifier column in `idx_serasi_map`.
+#' @param idx_serasi_map `sf` polygon data frame containing Planning Units with an
+#'   identifier column and defined CRS.
+#' @param river_vect `sf` object containing linear (`LINESTRING`/`MULTILINESTRING`)
+#'   or polygonal (`POLYGON`/`MULTIPOLYGON`) river geometries with a defined CRS.
+#' @param tss_rast `SpatRaster` or `RasterLayer` of Total Suspended Solids (TSS, mg/L)
+#'   values with a defined CRS.
+#' @param id_col Character. Name of the unique identifier column in `idx_serasi_map`.
 #'   Default is `"id_pu"`.
-#' @param max_dist Numeric. Maximum distance (in map units) used to normalise
-#'   estuarine distance. Distances beyond this value are clamped to 1.
-#'   Default is `5000`.
+#' @param buffer_radius Numeric. River buffer distance in meters. Must be finite and
+#'   positive. Default is `5000`.
+#' @param tss_good_threshold Numeric. Water-clarity benchmark in mg/L used when all
+#'   Qualified Planning Units share the same `tss_mean`. Must be finite and positive.
+#'   Default is `20`.
 #'
 #' @return A list with two components:
-#'   \item{idx_padu_hs_map}{An `sf` object containing the original geometry and
-#'     all extracted variables, plus the calculated `idx_padu_hs` column.}
-#'   \item{idx_padu_hs}{A tibble (data frame) with columns `id_pu` and `idx_padu_hs`,
-#'     without geometry.}
-#'
-#' @details
-#' The function uses `extract_raster_to_sf()` to extract mean raster values per
-#' polygon. It then computes two sub‑indices:
-#' \itemize{
-#'   \item \strong{Estuary proximity}: `1 - min(abs(dist) / max_dist, 1)`, clamped to [0,1].
-#'         Distances beyond `max_dist` get a score of 0.
-#'   \item \strong{TSS quality}: `(max_tss - tss) / (max_tss - min_tss)`, clamped to [0,1].
-#'         If TSS is constant, the score becomes 1 for all non‑missing values.
-#' }
-#' The final index is the arithmetic mean of the two sub‑indices.
-#' Missing values in either component propagate as `NA`.
+#'   \item{idx_padu_hs_map}{An `sf` object preserving `idx_serasi_map`'s original
+#'     geometry, CRS, and row order, with `river_index`, `tss_mean`, `tss_index`,
+#'     and `idx_padu_hs` columns.}
+#'   \item{idx_padu_hs}{A tibble without geometry containing the same attribute columns.}
 #'
 #' @examples
 #' \dontrun{
-#' result <- calculate_padu_hs(idx_serasi_map, estuari_euc_dist, tss_rast)
+#' result <- calculate_padu_hs(idx_serasi_map, river_vect, tss_rast, buffer_radius = 5000)
 #' hs_map <- result$idx_padu_hs_map
 #' hs_tbl <- result$idx_padu_hs
 #' }
 #'
-#' @importFrom dplyr left_join select mutate case_when
-#' @importFrom sf st_drop_geometry
+#' @importFrom sf st_crs st_transform st_zm st_is_empty st_geometry_type st_is_valid
+#'   st_make_valid st_buffer st_intersects st_geometry st_union st_centroid
+#'   st_coordinates st_is_longlat st_drop_geometry
+#' @importFrom terra rast crs
 #' @importFrom tibble as_tibble
 #' @export
 calculate_padu_hs <- function(idx_serasi_map,
-                              estuari_euc_dist,
+                              river_vect,
                               tss_rast,
                               id_col = "id_pu",
-                              max_dist = 5000) {
-  
-  estuari_dist_extracted <- extract_raster_to_sf(
-    idx_serasi_map,
-    estuari_euc_dist,
-    id_col = id_col,
-    new_col = "estuari_dist_mean"
-  )
-  
-  tss_extracted <- extract_raster_to_sf(
-    idx_serasi_map,
-    tss_rast,
-    id_col = id_col,
-    new_col = "tss_mean"
-  )
-  
-  tss_to_merge <- tss_extracted %>%
-    sf::st_drop_geometry() %>%
-    dplyr::select(dplyr::all_of(c(id_col, "tss_mean")))
-  
-  if (is.na(max_dist) || max_dist <= 0) {
-    max_dist_val <- max(estuari_dist_extracted$estuari_dist_mean, na.rm = TRUE)
-    if (is.infinite(max_dist_val) || max_dist_val == 0) {
-      max_dist_val <- 1
-      warning("All distances are NA or zero. Estuary sub‑index set to 1 for all non‑NA rows.")
+                              buffer_radius = 5000,
+                              tss_good_threshold = 20) {
+  .validate_padu_pu_sf(idx_serasi_map, id_col = id_col)
+  pu_geom_types <- unique(as.character(sf::st_geometry_type(idx_serasi_map, by_geometry = TRUE)))
+  if (!all(pu_geom_types %in% c("POLYGON", "MULTIPOLYGON"))) {
+    stop("idx_serasi_map must contain POLYGON or MULTIPOLYGON geometries")
+  }
+
+  if (missing(river_vect) || is.null(river_vect) || !inherits(river_vect, "sf")) {
+    stop("river_vect must be an sf object")
+  }
+  if (nrow(river_vect) == 0) {
+    stop("river_vect must contain at least one feature")
+  }
+  if (is.na(sf::st_crs(river_vect))) {
+    stop("river_vect must have a defined CRS")
+  }
+
+  .validate_raster_input(tss_rast, "tss_rast")
+  .validate_positive_scalar(buffer_radius, "buffer_radius")
+  .validate_positive_scalar(tss_good_threshold, "tss_good_threshold")
+
+  tss_rast <- .ensure_single_layer_raster(tss_rast)
+  if (!inherits(tss_rast, "SpatRaster")) {
+    tss_rast <- terra::rast(tss_rast)
+  }
+  tss_crs <- terra::crs(tss_rast)
+  if (is.na(tss_crs) || !nzchar(trimws(tss_crs))) {
+    stop("tss_rast must have a defined CRS")
+  }
+
+  river_work <- sf::st_zm(river_vect, drop = TRUE, what = "ZM")
+  river_work <- river_work[!sf::st_is_empty(river_work), , drop = FALSE]
+  if (nrow(river_work) == 0) {
+    stop("river_vect contains only empty geometries")
+  }
+
+  geom_types <- unique(as.character(sf::st_geometry_type(river_work, by_geometry = TRUE)))
+  allowed_river_types <- c("LINESTRING", "MULTILINESTRING", "POLYGON", "MULTIPOLYGON")
+  if (!all(geom_types %in% allowed_river_types)) {
+    stop("river_vect must contain linear (LINESTRING/MULTILINESTRING) or polygonal (POLYGON/MULTIPOLYGON) geometries")
+  }
+
+  invalid_river <- !sf::st_is_valid(river_work)
+  if (any(invalid_river, na.rm = TRUE)) {
+    river_work <- sf::st_make_valid(river_work)
+  }
+
+  pu_work <- idx_serasi_map[, id_col, drop = FALSE]
+  invalid_pu <- !sf::st_is_valid(pu_work)
+  if (any(invalid_pu, na.rm = TRUE)) {
+    pu_work <- sf::st_make_valid(pu_work)
+  }
+
+  # Harmonize river_vect to Planning Units CRS, then ensure metric CRS for meter buffering
+  if (sf::st_crs(river_work) != sf::st_crs(pu_work)) {
+    river_work <- sf::st_transform(river_work, sf::st_crs(pu_work))
+  }
+
+  if (isTRUE(sf::st_is_longlat(pu_work))) {
+    union_geom <- suppressWarnings(sf::st_union(sf::st_geometry(pu_work)))
+    centroid <- suppressWarnings(sf::st_centroid(union_geom))
+    coords <- sf::st_coordinates(centroid)
+    lon <- coords[1, "X"]
+    lat <- coords[1, "Y"]
+    utm_zone <- ((floor((lon + 180) / 6)) %% 60) + 1
+    epsg_metric <- as.integer(if (lat >= 0) 32600 + utm_zone else 32700 + utm_zone)
+    pu_metric <- sf::st_transform(pu_work, epsg_metric)
+    river_metric <- sf::st_transform(river_work, epsg_metric)
+  } else {
+    pu_metric <- pu_work
+    river_metric <- river_work
+  }
+
+  # Step 1: River Buffer Qualification (always interpret buffer_radius in meters)
+  buf_dist <- if (!is.null(sf::st_crs(river_metric)$ud_unit)) {
+    units::set_units(as.numeric(buffer_radius), "m")
+  } else {
+    as.numeric(buffer_radius)
+  }
+  river_buf <- sf::st_buffer(sf::st_geometry(river_metric), dist = buf_dist)
+  hits <- lengths(sf::st_intersects(pu_metric, river_buf)) > 0
+
+  n_pu <- nrow(idx_serasi_map)
+  river_index <- ifelse(hits, 1.0, NA_real_)
+  tss_mean    <- rep(NA_real_, n_pu)
+  tss_index   <- rep(NA_real_, n_pu)
+  idx_padu_hs <- rep(NA_real_, n_pu)
+
+  qualified_idx <- which(hits)
+  if (length(qualified_idx) == 0) {
+    warning("No planning units intersect the river buffer; returning NA for all PADU-HS outputs.")
+  } else {
+    # Step 2: Qualified-only TSS extraction & inverted normalization
+    pu_qualified <- pu_work[qualified_idx, , drop = FALSE]
+    tss_extracted <- extract_raster_to_sf(
+      pu      = pu_qualified,
+      rast    = tss_rast,
+      id_col  = id_col,
+      new_col = "tss_mean",
+      na.rm   = TRUE,
+      fill_na = NA_real_
+    )
+    tss_mean[qualified_idx] <- as.numeric(tss_extracted$tss_mean)
+
+    valid_mask <- hits & is.finite(tss_mean)
+    if (!any(valid_mask)) {
+      warning("All TSS values among river-qualified planning units are NA; tss_index and idx_padu_hs will be NA.")
+    } else {
+      min_tss <- min(tss_mean[valid_mask])
+      max_tss <- max(tss_mean[valid_mask])
+
+      if (max_tss == min_tss) {
+        tss_index[valid_mask] <- pmax(
+          0,
+          pmin(1, 1 - tss_mean[valid_mask] / (2 * as.numeric(tss_good_threshold)))
+        )
+      } else {
+        tss_index[valid_mask] <- pmax(
+          0,
+          pmin(1, (max_tss - tss_mean[valid_mask]) / (max_tss - min_tss))
+        )
+      }
+
+      # Step 3: Final PADU-HS index
+      idx_padu_hs[valid_mask] <- (river_index[valid_mask] + tss_index[valid_mask]) / 2
     }
-  } else {
-    max_dist_val <- max_dist
   }
-  
-  min_tss <- min(tss_extracted$tss_mean, na.rm = TRUE)
-  max_tss <- max(tss_extracted$tss_mean, na.rm = TRUE)
-  
-  if (is.infinite(min_tss) || is.infinite(max_tss)) {
-    min_tss <- 0
-    max_tss <- 1
-    tss_constant <- FALSE  
-    warning("All TSS values are NA. TSS sub‑index will be NA for all rows.")
-  } else if (max_tss == min_tss) {
-    tss_constant <- TRUE
-  } else {
-    tss_constant <- FALSE
-  }
-  
-  # Calculate index hs
-  idx_padu_hs_map <- estuari_dist_extracted %>%
-    dplyr::left_join(tss_to_merge, by = id_col) %>%
-    dplyr::mutate(
-      filter_estuari = pmax(0, pmin(1,
-                                    1 - pmin(abs(.data$estuari_dist_mean) / max_dist_val, 1)
-      )),
-      
-      tss_norm = dplyr::case_when(
-        is.na(.data$tss_mean) ~ NA_real_,
-        tss_constant ~ 1.0, 
-        TRUE ~ pmax(0, pmin(1,
-                            (max_tss - .data$tss_mean) / (max_tss - min_tss)
-        ))
-      ),
-      
-      idx_padu_hs = (filter_estuari + tss_norm) / 2
-    ) %>%
-    dplyr::select(-filter_estuari, -tss_norm)
-  
+
+  idx_padu_hs_map <- idx_serasi_map
+  idx_padu_hs_map$river_index <- as.numeric(river_index)
+  idx_padu_hs_map$tss_mean    <- as.numeric(tss_mean)
+  idx_padu_hs_map$tss_index   <- as.numeric(tss_index)
+  idx_padu_hs_map$idx_padu_hs <- as.numeric(idx_padu_hs)
+
   idx_padu_hs_tbl <- tibble::as_tibble(
     idx_padu_hs_map %>% sf::st_drop_geometry()
   )
-  
+
   list(
     idx_padu_hs_map = idx_padu_hs_map,
     idx_padu_hs     = idx_padu_hs_tbl
   )
 }
 
-# Perhitungan Indeks PADU-SE ----------------------------------------------
+# Shared PADU Validation & Normalization Helpers --------------------------
 
-#' Calculate PADU-SE Index from NTL, Population Density, and Facilities
-#'
-#' @description
-#' Computes the PADU-SE (Socio-Economic Integration) index for planning units
-#' by combining demographic and economic activity (Night Time Light and Population Density)
-#' with optional infrastructure accessibility scores.
-#'
-#' @param idx_serasi_map `sf` data frame containing planning units with an identifier column.
-#' @param ntl_rast `SpatRaster` or `RasterLayer` representing Night Time Light.
-#' @param popdens_rast `SpatRaster` or `RasterLayer` representing Population Density.
-#' @param facilities Named list of facility definitions (optional). Each element should be a list with:
-#'   \itemize{
-#'     \item \code{name}: Character identifier for the facility.
-#'     \item \code{dist_rast}: \code{SpatRaster} or \code{RasterLayer} of Euclidean distances in meters.
-#'     \item \code{max_dist}: Numeric maximum threshold in meters.
-#'   }
-#'   Default is \code{list()}.
-#' @param id_col Character. Identifier column name in \code{idx_serasi_map}. Default is \code{"id_pu"}.
-#' @param fill_na Numeric or NA. Value used to fill NA cells during raster extraction. Default is \code{NA}.
-#' @param keep_intermediates Logical. If \code{FALSE} (default), intermediate normalized columns
-#'   (\code{ntl_norm}, \code{popdens_norm}), scores (\code{acc_*}), and sub-indices
-#'   (\code{idx_aktivitas}, \code{idx_aksesibilitas}) are removed from the output tables,
-#'   retaining only raw indicators, distances, and the final \code{idx_padu_se}.
-#'
-#' @return A list containing:
-#'   \item{idx_padu_se_map}{\code{sf} object containing spatial geometry and all calculated indicators.}
-#'   \item{idx_padu_se_table}{\code{tibble} containing the attribute table without spatial geometry.}
-#'   \item{idx_padu_se}{\code{tibble} alias identical to \code{idx_padu_se_table}.}
-#'
-#' @importFrom dplyr select mutate left_join case_when
-#' @importFrom sf st_drop_geometry st_crs st_transform
-#' @importFrom tibble as_tibble
-#' @export
-calculate_padu_se <- function(idx_serasi_map,
-                              ntl_rast,
-                              popdens_rast,
-                              facilities = list(),
-                              id_col = "id_pu",
-                              fill_na = NA,
-                              keep_intermediates = TRUE) {
-  # Input validation
+.validate_padu_pu_sf <- function(idx_serasi_map, id_col = "id_pu") {
   if (!inherits(idx_serasi_map, "sf")) {
     stop("idx_serasi_map must be an sf object")
   }
@@ -2566,50 +2604,101 @@ calculate_padu_se <- function(idx_serasi_map,
   if (any(sf::st_is_empty(idx_serasi_map))) {
     stop("idx_serasi_map contains empty geometries")
   }
-  if (!inherits(ntl_rast, c("SpatRaster", "RasterLayer", "RasterBrick", "RasterStack"))) {
-    stop("ntl_rast must be a SpatRaster or RasterLayer object")
+  invisible(TRUE)
+}
+
+.validate_raster_input <- function(rast, arg_name) {
+  if (missing(rast) || is.null(rast) ||
+      !inherits(rast, c("SpatRaster", "RasterLayer", "RasterBrick", "RasterStack"))) {
+    stop(sprintf("%s must be a SpatRaster or RasterLayer object", arg_name))
   }
-  if (!inherits(popdens_rast, c("SpatRaster", "RasterLayer", "RasterBrick", "RasterStack"))) {
-    stop("popdens_rast must be a SpatRaster or RasterLayer object")
+  invisible(TRUE)
+}
+
+.validate_positive_scalar <- function(val, arg_name) {
+  if (!is.numeric(val) || length(val) != 1 || is.na(val) || !is.finite(val) || val <= 0) {
+    stop(sprintf("%s must be a positive number", arg_name))
   }
-  if (is.null(facilities)) {
-    facilities <- list()
+  invisible(TRUE)
+}
+
+.ensure_single_layer_raster <- function(r) {
+  if (inherits(r, "SpatRaster") && terra::nlyr(r) > 1) {
+    return(r[[1]])
+  } else if (inherits(r, c("RasterStack", "RasterBrick"))) {
+    return(r[[1]])
+  }
+  r
+}
+
+.calc_min_max_norm <- function(x, constant_val = 0) {
+  valid <- x[is.finite(x)]
+  if (length(valid) == 0) {
+    return(rep(NA_real_, length(x)))
+  }
+  min_val <- min(valid)
+  max_val <- max(valid)
+  if (max_val == min_val) {
+    out <- rep(constant_val, length(x))
+    out[!is.finite(x)] <- NA_real_
+    return(out)
+  }
+  norm_val <- (x - min_val) / (max_val - min_val)
+  norm_val <- pmax(0, pmin(1, norm_val))
+  norm_val[!is.finite(x)] <- NA_real_
+  norm_val
+}
+
+.clean_nonneg_zero <- function(x) {
+  dplyr::if_else(is.na(x), 0, pmax(x, 0))
+}
+
+# Perhitungan Indeks PADU-SE ----------------------------------------------
+
+#' Calculate PADU-SE Index from Supporting Infrastructure Accessibility
+#'
+#' @description
+#' Computes the PADU-SE (Socio-Economic Integration) index for planning units
+#' from bounded linear accessibility scores across one or more supporting
+#' socio-economic infrastructure distance layers.
+#'
+#' @param idx_serasi_map `sf` data frame containing planning units with an identifier column.
+#' @param facilities Non-empty list of facility definitions. Each element must be a list with:
+#'   \itemize{
+#'     \item \code{name}: Character identifier for the facility.
+#'     \item \code{dist_rast}: \code{SpatRaster} or `RasterLayer` of Euclidean distances in meters.
+#'     \item \code{max_dist}: Numeric maximum threshold in meters (default `5000` if omitted).
+#'   }
+#' @param id_col Character. Identifier column name in \code{idx_serasi_map}. Default is \code{"id_pu"}.
+#' @param fill_na Numeric or NA. Value used to fill NA cells during raster extraction. Default is \code{NA}.
+#' @param keep_intermediates Logical. If \code{TRUE} (default), normalized facility
+#'   accessibility scores (\code{acc_*}) are retained alongside raw mean distances
+#'   (\code{dist_*}) and \code{idx_padu_se}. If \code{FALSE}, \code{acc_*} columns are removed.
+#'
+#' @return A list containing:
+#'   \item{idx_padu_se_map}{\code{sf} object containing spatial geometry and all calculated indicators.}
+#'   \item{idx_padu_se_table}{\code{tibble} containing the attribute table without spatial geometry.}
+#'   \item{idx_padu_se}{\code{tibble} alias identical to \code{idx_padu_se_table}.}
+#'
+#' @importFrom dplyr select mutate left_join case_when
+#' @importFrom sf st_drop_geometry st_crs st_transform
+#' @importFrom tibble as_tibble
+#' @export
+calculate_padu_se <- function(idx_serasi_map,
+                              facilities,
+                              id_col = "id_pu",
+                              fill_na = NA,
+                              keep_intermediates = TRUE) {
+  .validate_padu_pu_sf(idx_serasi_map, id_col = id_col)
+
+  if (missing(facilities) || is.null(facilities)) {
+    stop("facilities must contain at least one facility definition")
   }
   if (!is.list(facilities)) {
     stop("facilities must be a list")
   }
-
-  orig_crs <- sf::st_crs(idx_serasi_map)
-
-  # Helper to extract the first layer if a multi-band raster is provided
-  ensure_single_layer <- function(r) {
-    if (inherits(r, "SpatRaster") && terra::nlyr(r) > 1) {
-      return(r[[1]])
-    } else if (inherits(r, c("RasterStack", "RasterBrick"))) {
-      return(r[[1]])
-    }
-    r
-  }
-  ntl_rast <- ensure_single_layer(ntl_rast)
-  popdens_rast <- ensure_single_layer(popdens_rast)
-
-  # Helper for min-max normalization with max == min protection
-  calc_min_max_norm <- function(x) {
-    valid <- x[is.finite(x)]
-    if (length(valid) == 0) {
-      return(rep(NA_real_, length(x)))
-    }
-    min_val <- min(valid)
-    max_val <- max(valid)
-    if (max_val == min_val) {
-      out <- rep(1.0, length(x))
-      out[!is.finite(x)] <- NA_real_
-      return(out)
-    }
-    norm_val <- (x - min_val) / (max_val - min_val)
-    norm_val <- pmax(0, pmin(1, norm_val))
-    norm_val[!is.finite(x)] <- NA_real_
-    norm_val
+  if (length(facilities) == 0) {
+    stop("facilities must contain at least one facility definition")
   }
 
   # Helper for facility name sanitization with collision deduplication
@@ -2631,101 +2720,58 @@ calculate_padu_se <- function(idx_serasi_map,
     candidate
   }
 
-  # Base result retains exact original geometries, attributes, and CRS
   res_sf <- idx_serasi_map
-
-  # Extract zonal values for NTL and Population Density
-  ntl_extracted <- extract_raster_to_sf(
-    pu       = idx_serasi_map,
-    rast     = ntl_rast,
-    id_col   = id_col,
-    new_col  = "ntl",
-    fill_na  = fill_na
-  )
-
-  popdens_extracted <- extract_raster_to_sf(
-    pu       = idx_serasi_map,
-    rast     = popdens_rast,
-    id_col   = id_col,
-    new_col  = "popdens",
-    fill_na  = fill_na
-  )
-
-  # Pillar 1: Min-Max Normalization and Activity Index
-  res_sf$ntl <- ntl_extracted$ntl
-  res_sf$ntl_norm <- calc_min_max_norm(res_sf$ntl)
-  res_sf$popdens <- popdens_extracted$popdens
-  res_sf$popdens_norm <- calc_min_max_norm(res_sf$popdens)
-  res_sf$idx_aktivitas <- as.numeric((res_sf$ntl_norm + res_sf$popdens_norm) / 2)
-
-  # Pillar 2: Facility Accessibility & Bounded Linear Decay
   acc_cols <- character(0)
-  if (length(facilities) == 0) {
-    res_sf$idx_aksesibilitas <- rep(NA_real_, nrow(res_sf))
-    res_sf$idx_padu_se <- as.numeric(res_sf$idx_aktivitas)
-  } else {
-    seen_names <- character(0)
-    for (i in seq_along(facilities)) {
-      fac <- facilities[[i]]
-      if (!is.list(fac)) {
-        stop(sprintf("Facility at index %d must be a list", i))
-      }
-      raw_name <- if (!is.null(fac$name) && length(fac$name) == 1 && !is.na(fac$name) && nzchar(trimws(as.character(fac$name)))) {
-        trimws(as.character(fac$name))
-      } else if (!is.null(names(facilities)) && length(names(facilities)) >= i && !is.na(names(facilities)[i]) && nzchar(trimws(names(facilities)[i]))) {
-        trimws(names(facilities)[i])
-      } else {
-        paste0("facility_", i)
-      }
+  seen_names <- character(0)
 
-      clean_name <- sanitize_fac_name(raw_name, idx = i, existing_names = seen_names)
-      seen_names <- c(seen_names, clean_name)
-      dist_col <- paste0("dist_", clean_name)
-      acc_col <- paste0("acc_", clean_name)
-
-      if (is.null(fac$dist_rast) || !inherits(fac$dist_rast, c("SpatRaster", "RasterLayer", "RasterBrick", "RasterStack"))) {
-        stop(sprintf("dist_rast for facility '%s' must be a SpatRaster or RasterLayer", raw_name))
-      }
-      fac_dist_rast <- ensure_single_layer(fac$dist_rast)
-
-      max_d <- 5000
-      if (!is.null(fac$max_dist)) {
-        if (!is.numeric(fac$max_dist) || length(fac$max_dist) != 1 || is.na(fac$max_dist) || !is.finite(fac$max_dist) || fac$max_dist <= 0) {
-          stop(sprintf("max_dist for facility '%s' must be a positive number", raw_name))
-        }
-        max_d <- as.numeric(fac$max_dist)
-      }
-
-      fac_extracted <- extract_raster_to_sf(
-        pu      = idx_serasi_map,
-        rast    = fac_dist_rast,
-        id_col  = id_col,
-        new_col = dist_col,
-        fill_na = fill_na
-      )
-      res_sf[[dist_col]] <- fac_extracted[[dist_col]]
-
-      d_val <- res_sf[[dist_col]]
-      # If d_val is negative nodata (beyond numerical precision tolerance), evaluate to NA
-      acc_val <- ifelse(is.na(d_val) | d_val < -1e-6, NA_real_, pmax(0, pmin(1, 1 - pmin(pmax(0, d_val) / max_d, 1))))
-      res_sf[[acc_col]] <- acc_val
-      acc_cols <- c(acc_cols, acc_col)
+  for (i in seq_along(facilities)) {
+    fac <- facilities[[i]]
+    if (!is.list(fac)) {
+      stop(sprintf("Facility at index %d must be a list", i))
     }
-
-    if (length(acc_cols) > 0) {
-      acc_mat <- as.matrix(sf::st_drop_geometry(res_sf)[, acc_cols, drop = FALSE])
-      res_sf$idx_aksesibilitas <- as.numeric(rowMeans(acc_mat, na.rm = FALSE))
-      res_sf$idx_padu_se <- as.numeric(0.5 * res_sf$idx_aktivitas + 0.5 * res_sf$idx_aksesibilitas)
+    raw_name <- if (!is.null(fac$name) && length(fac$name) == 1 && !is.na(fac$name) && nzchar(trimws(as.character(fac$name)))) {
+      trimws(as.character(fac$name))
+    } else if (!is.null(names(facilities)) && length(names(facilities)) >= i && !is.na(names(facilities)[i]) && nzchar(trimws(names(facilities)[i]))) {
+      trimws(names(facilities)[i])
     } else {
-      res_sf$idx_aksesibilitas <- rep(NA_real_, nrow(res_sf))
-      res_sf$idx_padu_se <- as.numeric(res_sf$idx_aktivitas)
+      paste0("facility_", i)
     }
+
+    clean_name <- sanitize_fac_name(raw_name, idx = i, existing_names = seen_names)
+    seen_names <- c(seen_names, clean_name)
+    dist_col <- paste0("dist_", clean_name)
+    acc_col <- paste0("acc_", clean_name)
+
+    .validate_raster_input(fac$dist_rast, sprintf("dist_rast for facility '%s'", raw_name))
+    fac_dist_rast <- .ensure_single_layer_raster(fac$dist_rast)
+
+    max_d <- 5000
+    if (!is.null(fac$max_dist)) {
+      .validate_positive_scalar(fac$max_dist, sprintf("max_dist for facility '%s'", raw_name))
+      max_d <- as.numeric(fac$max_dist)
+    }
+
+    fac_extracted <- extract_raster_to_sf(
+      pu      = idx_serasi_map,
+      rast    = fac_dist_rast,
+      id_col  = id_col,
+      new_col = dist_col,
+      fill_na = fill_na
+    )
+    res_sf[[dist_col]] <- fac_extracted[[dist_col]]
+
+    d_val <- res_sf[[dist_col]]
+    # Negative nodata (beyond numerical precision tolerance) evaluates to NA
+    acc_val <- ifelse(is.na(d_val) | d_val < -1e-6, NA_real_, pmax(0, pmin(1, 1 - pmin(pmax(0, d_val) / max_d, 1))))
+    res_sf[[acc_col]] <- acc_val
+    acc_cols <- c(acc_cols, acc_col)
   }
 
-  # If keep_intermediates is FALSE (default), remove normalized, score, and intermediate index columns
+  acc_mat <- as.matrix(sf::st_drop_geometry(res_sf)[, acc_cols, drop = FALSE])
+  res_sf$idx_padu_se <- as.numeric(rowMeans(acc_mat, na.rm = FALSE))
+
   if (!isTRUE(keep_intermediates)) {
-    drop_cols <- c("ntl_norm", "popdens_norm", "idx_aktivitas", "idx_aksesibilitas", acc_cols)
-    res_sf <- res_sf[, setdiff(names(res_sf), drop_cols), drop = FALSE]
+    res_sf <- res_sf[, setdiff(names(res_sf), acc_cols), drop = FALSE]
   }
 
   res_table <- tibble::as_tibble(sf::st_drop_geometry(res_sf))
@@ -3155,18 +3201,21 @@ handle_geom_collection <- function(sf_obj) {
   return(sf_obj)
 }
 
-#' Calculate PADU-RTp Index from Industry and Shipping Lane Distances
+#' Calculate PADU-RTp Index from Industry Distance, Shipping Lane Distance, and Population Density
 #'
 #' @description
-#' Computes the PADU-RTp index for each spatial unit by combining normalized
-#' distances to industrial areas and shipping lanes (pelayaran).
+#' Computes the PADU-RTp index for each Planning Unit by combining normalized
+#' distances to industrial areas and shipping lanes (pelayaran) with min-max
+#' normalized population density (people/ha).
 #'
-#' @param idx_serasi_map `sf` data frame containing the spatial units
-#'   (e.g., overlap area polygons) with an identifier column.
+#' @param idx_serasi_map `sf` data frame containing the Planning Units
+#'   (e.g., overlap or adjacent area polygons) with an identifier column.
 #' @param industry_euc_dist `SpatRaster` or `RasterLayer` of Euclidean distances
 #'   to industrial areas.
 #' @param pelayaran_euc_dist `SpatRaster` or `RasterLayer` of Euclidean distances
 #'   to shipping lanes (pelayaran).
+#' @param popdens_rast `SpatRaster` or `RasterLayer` representing population
+#'   density (people/ha).
 #' @param id_col Character. Name of the identifier column in `idx_serasi_map`.
 #'   Default is `"id_pu"`.
 #' @param industry_max_dist Numeric. Maximum distance (in map units) for normalising
@@ -3176,24 +3225,29 @@ handle_geom_collection <- function(sf_obj) {
 #'   distance. Default is `5000`.
 #'
 #' @return A list with two components:
-#'   \item{idx_padu_rtp_map}{An `sf` object containing the original geometry and
-#'     all extracted variables, plus the calculated `idx_padu_rtp` column.}
-#'   \item{idx_padu_rtp}{A tibble (data frame) with columns `id_pu` and `idx_padu_rtp`,
+#'   \item{idx_padu_rtp_map}{An `sf` object containing the original geometry,
+#'     raw extracted variables (`industry_dist_mean`, `pelayaran_dist_mean`,
+#'     `popdens`), pressure intermediates (`filter_industry`,
+#'     `filter_pelayaran`, `dist_pressure_mean`, `popdens_norm`), and `idx_padu_rtp`.}
+#'   \item{idx_padu_rtp}{A tibble (data frame) matching `idx_padu_rtp_map`
 #'     without geometry.}
 #'
 #' @details
-#' The function extracts mean distances from each polygon using `extract_raster_to_sf()`.
-#' Missing values are replaced with 0 (assuming no influence). Then:
-#' \deqn{filter\_industry = 1 - \min(industry\_dist / industry\_max\_dist, 1)}
-#' \deqn{filter\_pelayaran = 1 - \min(pelayaran\_dist / pelayaran\_max\_dist, 1)}
-#' \deqn{idx\_padu\_rtp = \max(0, 1 - (filter\_industry + filter\_pelayaran) / 2)}
+#' Mean values per polygon are extracted via `extract_raster_to_sf(..., fill_na = 0)`.
+#' Missing/NoData values (such as offshore marine units in population rasters) are
+#' treated as `0`. Then:
+#' \deqn{filter\_industry = 1 - \min(industry\_clean / industry\_max\_dist, 1)}
+#' \deqn{filter\_pelayaran = 1 - \min(pelayaran\_clean / pelayaran\_max\_dist, 1)}
+#' \deqn{dist\_pressure\_mean = (filter\_industry + filter\_pelayaran) / 2}
+#' \deqn{popdens\_norm = \text{min-max}(popdens) \in [0, 1]}
+#' \deqn{idx\_padu\_rtp = \max(0, 1 - (dist\_pressure\_mean + popdens\_norm) / 2)}
 #'
-#' The final index ranges from 0 (lowest pressure) to 1 (highest pressure)
-#' based on proximity to both features.
+#' If all planning units share identical population density, `popdens_norm` is `0`.
+#' The final index ranges from `0` (highest pressure) to `1` (lowest pressure / highest coherence).
 #'
 #' @examples
 #' \dontrun{
-#' result <- calculate_padu_rtp(idx_serasi_map, industry_euc_dist, pelayaran_euc_dist)
+#' result <- calculate_padu_rtp(idx_serasi_map, industry_euc_dist, pelayaran_euc_dist, popdens_rast)
 #' rtp_map <- result$idx_padu_rtp_map
 #' rtp_tbl <- result$idx_padu_rtp
 #' }
@@ -3205,56 +3259,70 @@ handle_geom_collection <- function(sf_obj) {
 calculate_padu_rtp <- function(idx_serasi_map,
                                industry_euc_dist,
                                pelayaran_euc_dist,
+                               popdens_rast,
                                id_col = "id_pu",
                                industry_max_dist = 8000,
                                pelayaran_max_dist = 5000) {
-  
+  .validate_padu_pu_sf(idx_serasi_map, id_col = id_col)
+  .validate_raster_input(industry_euc_dist, "industry_euc_dist")
+  .validate_raster_input(pelayaran_euc_dist, "pelayaran_euc_dist")
+  .validate_raster_input(popdens_rast, "popdens_rast")
+  .validate_positive_scalar(industry_max_dist, "industry_max_dist")
+  .validate_positive_scalar(pelayaran_max_dist, "pelayaran_max_dist")
+
+  industry_euc_dist  <- .ensure_single_layer_raster(industry_euc_dist)
+  pelayaran_euc_dist <- .ensure_single_layer_raster(pelayaran_euc_dist)
+  popdens_rast       <- .ensure_single_layer_raster(popdens_rast)
+
   # Extract industry distance
   industry_dist_extracted <- extract_raster_to_sf(
     idx_serasi_map,
     industry_euc_dist,
     id_col = id_col,
-    new_col = "industry_dist_mean"
+    new_col = "industry_dist_mean",
+    fill_na = 0
   )
-  
+
   # Extract shipping lane distance
   pelayaran_dist_extracted <- extract_raster_to_sf(
     idx_serasi_map,
     pelayaran_euc_dist,
     id_col = id_col,
-    new_col = "pelayaran_dist_mean"
+    new_col = "pelayaran_dist_mean",
+    fill_na = 0
   )
-  
-  # Drop geometry from industry for joining
-  industry_to_merge <- industry_dist_extracted %>%
-    sf::st_drop_geometry() %>%
-    dplyr::select(dplyr::all_of(c(id_col, "industry_dist_mean")))
-  
-  # Join and calculate PADU-RTp
-  idx_padu_rtp_map <- pelayaran_dist_extracted %>%
-    dplyr::left_join(industry_to_merge, by = id_col) %>%
-    dplyr::mutate(
-      # Replace NAs with 0 (assuming no influence if no data)
-      industry_clean = dplyr::if_else(is.na(.data$industry_dist_mean), 0,
-                                      pmax(.data$industry_dist_mean, 0)),
-      pelayaran_clean = dplyr::if_else(is.na(.data$pelayaran_dist_mean), 0,
-                                       pmax(.data$pelayaran_dist_mean, 0)),
-      
-      # Normalise distances (clamp at 1)
-      filter_industry = 1 - pmin(.data$industry_clean / industry_max_dist, 1),
-      filter_pelayaran = 1 - pmin(.data$pelayaran_clean / pelayaran_max_dist, 1),
-      
-      # Final index, ensure non-negative
-      idx_padu_rtp = pmax(0, 1 - (.data$filter_industry + .data$filter_pelayaran) / 2)
-    ) %>%
-    dplyr::select(-dplyr::all_of(c("industry_clean", "pelayaran_clean",
-                                   "filter_industry", "filter_pelayaran")))
-  
-  # Create geometry‑free tibble
+
+  # Extract population density (people/ha); offshore NA cells become 0
+  popdens_extracted <- extract_raster_to_sf(
+    idx_serasi_map,
+    popdens_rast,
+    id_col = id_col,
+    new_col = "popdens",
+    fill_na = 0
+  )
+
+  # Join extracted layers onto base Planning Units (preserving original CRS & row order)
+  idx_padu_rtp_map <- idx_serasi_map
+  idx_padu_rtp_map$pelayaran_dist_mean <- pelayaran_dist_extracted$pelayaran_dist_mean
+  idx_padu_rtp_map$industry_dist_mean  <- industry_dist_extracted$industry_dist_mean
+  idx_padu_rtp_map$popdens             <- .clean_nonneg_zero(popdens_extracted$popdens)
+
+  industry_clean  <- .clean_nonneg_zero(idx_padu_rtp_map$industry_dist_mean)
+  pelayaran_clean <- .clean_nonneg_zero(idx_padu_rtp_map$pelayaran_dist_mean)
+
+  idx_padu_rtp_map$filter_industry    <- as.numeric(1 - pmin(industry_clean / industry_max_dist, 1))
+  idx_padu_rtp_map$filter_pelayaran   <- as.numeric(1 - pmin(pelayaran_clean / pelayaran_max_dist, 1))
+  idx_padu_rtp_map$dist_pressure_mean <- as.numeric((idx_padu_rtp_map$filter_industry +
+                                                       idx_padu_rtp_map$filter_pelayaran) / 2)
+  idx_padu_rtp_map$popdens_norm       <- as.numeric(.calc_min_max_norm(idx_padu_rtp_map$popdens, constant_val = 0))
+  idx_padu_rtp_map$idx_padu_rtp       <- as.numeric(pmax(0, 1 - (idx_padu_rtp_map$dist_pressure_mean +
+                                                                   idx_padu_rtp_map$popdens_norm) / 2))
+
+  # Create geometry-free tibble
   idx_padu_rtp <- tibble::as_tibble(
     idx_padu_rtp_map %>% sf::st_drop_geometry()
   )
-  
+
   # Return as a list
   list(
     idx_padu_rtp_map = idx_padu_rtp_map,
@@ -3423,13 +3491,9 @@ extract_sf_to_sf <- function(pu,
       value_sf[, value_col, drop = FALSE]
     )
     if (nrow(inter) == 0) {
-      return(data.frame(
-        tmp = character(0),
-        weighted = numeric(0),
-        area_overlap = numeric(0),
-        mean = numeric(0),
-        stringsAsFactors = FALSE
-      ))
+      out_empty <- data.frame(numeric(0), numeric(0), stringsAsFactors = FALSE)
+      names(out_empty) <- c(pu_id, "mean")
+      return(out_empty)
     }
     inter$area_overlap <- as.numeric(sf::st_area(inter))
     inter$weighted <- inter[[value_col]] * inter$area_overlap
@@ -3665,11 +3729,7 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
     }
   )
 
-  # Replace NA in individual idx_padu_* columns to 0
-  idx_padu_map <- idx_padu_map %>%
-    dplyr::mutate(dplyr::across(dplyr::matches("^idx_padu_"), ~tidyr::replace_na(., 0)))
-
-  # Identify available individual PADU index columns
+  # Identify available individual PADU index columns (preserving NA values)
   idx_cols <- names(idx_padu_map)[grepl("^idx_padu_", names(idx_padu_map))]
   if ("idx_padu_ke_abs" %in% idx_cols) {
     message("Removing 'idx_padu_ke_abs' from composite calculation (ignored).")
@@ -3684,17 +3744,7 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
   idx_codes <- tolower(stringr::str_remove(idx_cols, "^idx_padu_"))
 
   # Parse weight table if supplied
-  weights_df <- NULL
-  if (!is.null(padu_idx_weight) && is.data.frame(padu_idx_weight) && nrow(padu_idx_weight) > 0) {
-    w_code <- tolower(trimws(as.character(padu_idx_weight[[1]])))
-    w_val  <- as.numeric(padu_idx_weight[[2]])
-    valid_w <- !is.na(w_code) & !is.na(w_val) & nzchar(w_code)
-    weights_df <- data.frame(
-      code  = w_code[valid_w],
-      value = w_val[valid_w],
-      stringsAsFactors = FALSE
-    )
-  }
+  weights_df <- .parse_padu_weights_df(padu_idx_weight)
 
   # Indicator pillar groupings:
   # MFL (Mendukung Fungsi Lindung): ke, hs, kl, kh, ki
@@ -3702,7 +3752,7 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
   mfl_keys <- c("ke", "hs", "kl", "kh", "ki")
   mfb_keys <- c("rtp", "se", "ki")
 
-  # Helper to compute composite vector with dynamic weight rescaling
+  # Helper to compute composite vector with per-row NA exclusion and dynamic weight rescaling
   compute_composite <- function(df, target_keys) {
     matched_idx <- which(idx_codes %in% target_keys)
     if (length(matched_idx) == 0) {
@@ -3713,17 +3763,39 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
     codes_to_use <- idx_codes[matched_idx]
     k <- length(cols_to_use)
 
-    w <- rep(1 / k, k)
+    base_w <- rep(1 / k, k)
     if (!is.null(weights_df)) {
       matched_weights <- weights_df$value[match(codes_to_use, weights_df$code)]
       if (all(!is.na(matched_weights)) && sum(matched_weights, na.rm = TRUE) > 0) {
-        w <- matched_weights / sum(matched_weights, na.rm = TRUE)
+        base_w <- matched_weights
       }
     }
 
     mat <- as.matrix(sf::st_drop_geometry(df[, cols_to_use, drop = FALSE]))
     storage.mode(mat) <- "double"
-    as.vector(mat %*% w)
+
+    valid_mask <- is.finite(mat)
+    row_valid_counts <- rowSums(valid_mask)
+    out <- rep(NA_real_, nrow(mat))
+
+    has_any <- row_valid_counts > 0
+    if (any(has_any)) {
+      w_mat <- matrix(base_w, nrow = nrow(mat), ncol = k, byrow = TRUE)
+      w_mat[!valid_mask] <- 0
+      w_sums <- rowSums(w_mat)
+
+      zero_w <- has_any & (w_sums <= 0)
+      if (any(zero_w)) {
+        w_mat[zero_w, ] <- ifelse(valid_mask[zero_w, , drop = FALSE], 1, 0)
+        w_sums[zero_w] <- row_valid_counts[zero_w]
+      }
+
+      mat_clean <- mat
+      mat_clean[!valid_mask] <- 0
+      out[has_any] <- rowSums(mat_clean[has_any, , drop = FALSE] * w_mat[has_any, , drop = FALSE]) / w_sums[has_any]
+    }
+
+    out
   }
 
   # Calculate the 3 composite indices
@@ -3747,12 +3819,47 @@ calculate_padu_index <- function(padu_list, idx_padu_map, padu_idx_weight = NULL
     comp_final <- comp_all
   }
 
+  # Emit diagnostic warnings for partial-NA and all-NA Planning Units
+  all_mat <- as.matrix(sf::st_drop_geometry(idx_padu_map[, idx_cols, drop = FALSE]))
+  storage.mode(all_mat) <- "double"
+  finite_counts <- rowSums(is.finite(all_mat))
+  n_partial_na <- sum(finite_counts > 0 & finite_counts < length(idx_cols))
+  n_all_na     <- sum(finite_counts == 0)
+  if (n_partial_na > 0) {
+    warning(sprintf(
+      "PADU-Combine: %d planning unit(s) have partial NA indicators; weights were rescaled across available indicators.",
+      n_partial_na
+    ))
+  }
+  if (n_all_na > 0) {
+    warning(sprintf(
+      "PADU-Combine: %d planning unit(s) have all indicators NA; idx_padu_final set to NA.",
+      n_all_na
+    ))
+  }
+
   idx_padu_map$idx_padu_all      <- comp_all
   idx_padu_map$idx_padu_lindung  <- comp_lindung
   idx_padu_map$idx_padu_budidaya <- comp_budidaya
   idx_padu_map$idx_padu_final    <- comp_final
 
   return(idx_padu_map)
+}
+
+.parse_padu_weights_df <- function(padu_idx_weight) {
+  if (is.null(padu_idx_weight) || !is.data.frame(padu_idx_weight) ||
+      nrow(padu_idx_weight) == 0 || ncol(padu_idx_weight) < 2) {
+    return(NULL)
+  }
+  w_code <- tolower(trimws(as.character(padu_idx_weight[[1]])))
+  w_val  <- suppressWarnings(as.numeric(padu_idx_weight[[2]]))
+  valid_w <- !is.na(w_code) & is.finite(w_val) & nzchar(w_code)
+  if (!any(valid_w)) return(NULL)
+  data.frame(
+    code  = w_code[valid_w],
+    value = w_val[valid_w],
+    stringsAsFactors = FALSE
+  )
 }
 
 # Perhitungan Ekonomi ------------------------------------------------
@@ -5390,13 +5497,13 @@ generate_reconciliation_excel <- function(recon_map,
       "Nama kelas/zona RZWP3K yang berlaku pada unit perencanaan ini (kondisi eksisting).",
       "Luas unit perencanaan dalam satuan hektar (ha).",
       "Indeks SERASI — mengukur tingkat kesesuaian/kompatibilitas antara kelas RTRW dan RZWP3K berdasarkan matriks serasi. Rentang 0–1, semakin tinggi semakin serasi.",
-      "Indeks PADU-HS (Hidrologi dan Sedimentasi) — menilai kepaduan lingkungan berdasarkan kedekatan terhadap estuari dan tingkat TSS.",
+      "Indeks PADU-HS (Hidrologi dan Sedimentasi) — menilai kepaduan lingkungan berdasarkan kualifikasi koridor buffer sungai dan konsentrasi Total Suspended Solids (TSS) pada unit perencanaan terkualifikasi.",
       "Indeks PADU-KE (Keterpaduan Penggunaan Lahan dan Perairan) — menilai kepaduan berdasarkan ketetanggaan kelas tutupan/penggunaan lahan dan perairan.",
       "Indeks PADU-KH (Komposisi Habitat) — menilai kepaduan berdasarkan persentase tutupan habitat pesisir (mangrove, terumbu karang, lamun).",
       "Indeks PADU-KI (Ketahanan Iklim) — menilai kepaduan berdasarkan tingkat risiko bencana pada unit perencanaan.",
       "Indeks PADU-KL (Kawasan Lindung) — menilai kepaduan berdasarkan kondisi kualitas lingkungan perairan.",
-      "Indeks PADU-SE (Sosial & Ekonomi) — menilai kepaduan berdasarkan aktivitas manusia yang mengindikasikan adanya nilai ekonomi dan sosial.",
-      "Indeks PADU-RTp (Risiko dan Tekanan) — menilai kepaduan berdasarkan jarak ke sumber tekanan (industri dan alur pelayaran).",
+      "Indeks PADU-SE (Sosial & Ekonomi) — menilai kepaduan berdasarkan keterjangkauan jarak terhadap infrastruktur dan fasilitas pendukung kegiatan sosial-ekonomi.",
+      "Indeks PADU-RTp (Risiko dan Tekanan) — menilai kepaduan berdasarkan jarak ke sumber tekanan (industri dan alur pelayaran) serta kepadatan populasi penduduk (jiwa/ha).",
       "Indeks PADU gabungan — hasil pembobotan dari seluruh komponen PADU (KE, HS, KL, KH, RTp, SE, KI). Rentang 0–1.",
       "Indeks PADAN eksisting — nilai integrasi tata ruang darat-laut saat ini, dihitung dari kombinasi indeks SERASI dan PADU: `(α × idx_serasi) + ((1−α) × idx_padu_final)`.",
       "Kawasan/Zona RTRW alternatif yang direkomendasikan untuk menggantikan kawasan/zona RTRW eksisting guna meningkatkan integrasi (Indeks SERASI).",
