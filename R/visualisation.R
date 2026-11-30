@@ -23,7 +23,9 @@
   bottom_pad_lines      = 3.0,  
   title_cex             = 1.4,  
   subtitle_cex          = 0.85,
-  max_groups            = 200
+  max_groups            = 200,
+  show_edge_id_pu       = TRUE,
+  max_inline_id_pu_edges = 60L
 )
 
 # Internal helpers
@@ -77,14 +79,45 @@
   z_deg <- as.integer(table(factor(sub$z, levels = z_nodes)))
   is_r_hub <- r_deg > 1
   is_z_hub <- z_deg > 1
+
+  # Build node labels: non-hubs (deg == 1) include their unique [pu:<id_pu>]
+  r_labels <- .vis_label_text(r_nodes, r_deg)
+  z_labels <- .vis_label_text(z_nodes, z_deg)
+  if ("id_pu" %in% names(sub)) {
+    r_nonhub <- which(!is_r_hub)
+    if (length(r_nonhub) > 0L) {
+      r_pu <- sub$id_pu[match(r_nodes[r_nonhub], sub$r)]
+      r_labels[r_nonhub] <- sprintf("%s [pu:%s]", r_labels[r_nonhub], r_pu)
+    }
+    z_nonhub <- which(!is_z_hub)
+    if (length(z_nonhub) > 0L) {
+      z_pu <- sub$id_pu[match(z_nodes[z_nonhub], sub$z)]
+      z_labels[z_nonhub] <- sprintf("%s [pu:%s]", z_labels[z_nonhub], z_pu)
+    }
+  }
+
+  # Hub-to-hub edges (both R and Z have degree > 1) shown in bottom reference section
+  hub_pair_items <- character(0)
+  if ("id_pu" %in% names(sub) && nrow(sub) > 0L) {
+    ri_all <- match(sub$r, r_nodes)
+    zi_all <- match(sub$z, z_nodes)
+    h2h_idx <- which(is_r_hub[ri_all] & is_z_hub[zi_all])
+    if (length(h2h_idx) > 0L) {
+      hub_pair_items <- sprintf("pu:%s (%s-%s)", sub$id_pu[h2h_idx], sub$r[h2h_idx], sub$z[h2h_idx])
+    }
+  }
   
   r_lines <- .vis_table_lines_needed(sum(is_r_hub), cfg$table_n_cols,
                                      cfg$table_header_lines, cfg$table_row_step)
   z_lines <- .vis_table_lines_needed(sum(is_z_hub), cfg$table_n_cols,
                                      cfg$table_header_lines, cfg$table_row_step)
-  gap <- if (r_lines > 0 && z_lines > 0) 1 else 0
+  h2h_cols  <- max(1L, min(cfg$table_n_cols, 4L))
+  h2h_lines <- .vis_table_lines_needed(length(hub_pair_items), h2h_cols,
+                                       cfg$table_header_lines, cfg$table_row_step)
+  gap1 <- if (r_lines > 0 && z_lines > 0) 1 else 0
+  gap2 <- if ((r_lines > 0 || z_lines > 0) && h2h_lines > 0) 1 else 0
   
-  bottom_lines <- max(4, r_lines + gap + z_lines +
+  bottom_lines <- max(4, r_lines + gap1 + z_lines + gap2 + h2h_lines +
                         cfg$note_lines + cfg$bottom_pad_lines)
   
   label_cex <- .vis_label_cex_for(n_nodes)
@@ -92,9 +125,9 @@
   px_per_line <- inches_per_line * cfg$res
   
   r_label_w_in <- .vis_measure_max_strwidth_in(
-    .vis_label_text(r_nodes, r_deg), label_cex, cfg$res, cfg$pointsize)
+    r_labels, label_cex, cfg$res, cfg$pointsize)
   z_label_w_in <- .vis_measure_max_strwidth_in(
-    .vis_label_text(z_nodes, z_deg), label_cex, cfg$res, cfg$pointsize)
+    z_labels, label_cex, cfg$res, cfg$pointsize)
   
   left_lines  <- max(3, r_label_w_in / inches_per_line + cfg$side_margin_pad_lines)
   right_lines <- max(3, z_label_w_in / inches_per_line + cfg$side_margin_pad_lines)
@@ -103,6 +136,8 @@
        n_r = n_r, n_z = n_z, n_nodes = n_nodes,
        r_deg = r_deg, z_deg = z_deg,
        is_r_hub = is_r_hub, is_z_hub = is_z_hub,
+       r_labels = r_labels, z_labels = z_labels,
+       hub_pair_items = hub_pair_items, h2h_cols = h2h_cols,
        bottom_lines = bottom_lines, label_cex = label_cex,
        left_lines = left_lines, right_lines = right_lines,
        px_per_line = px_per_line)
@@ -199,8 +234,8 @@
   label_cex <- layout$label_cex
   r_label_col <- ifelse(is_r_hub, "#0033CC", "#4B5563")
   z_label_col <- ifelse(is_z_hub, "#DC143C", "#4B5563")
-  r_labels <- .vis_label_text(r_nodes, r_deg)
-  z_labels <- .vis_label_text(z_nodes, z_deg)
+  r_labels <- layout$r_labels
+  z_labels <- layout$z_labels
   for (i in seq_len(n_r)) {
     mtext(r_labels[i], side = 2, at = r_y[i], line = 0.3, las = 1,
           font = 2, cex = label_cex, col = r_label_col[i])
@@ -239,6 +274,14 @@
       header = sprintf("\u25CF RZWP3K-hubs (%d)", length(z_items)),
       start_line = cursor, n_cols = cfg$table_n_cols,
       header_lines = cfg$table_header_lines, row_step = cfg$table_row_step)
+    cursor <- cursor + used + (if (length(layout$hub_pair_items) > 0) 1 else 0)
+  }
+  if (length(layout$hub_pair_items) > 0) {
+    used <- .vis_draw_table_section(
+      items = layout$hub_pair_items,
+      header = sprintf("\u25CF Hub-to-hub pairs (%d)", length(layout$hub_pair_items)),
+      start_line = cursor, n_cols = layout$h2h_cols,
+      header_lines = cfg$table_header_lines, row_step = cfg$table_row_step)
     cursor <- cursor + used
   }
 
@@ -271,40 +314,55 @@ write_id_group_bipartite_plots <- function(map, out_dir, ..., verbose = TRUE) {
     stop("Cannot create output directory: ", out_dir)
   }
   
-  df <- if (inherits(map, "sf")) {
+  df <- if (is.list(map) && !inherits(map, "sf") && "pairs" %in% names(map)) {
+    as.data.frame(map$pairs)
+  } else if (inherits(map, "sf")) {
     as.data.frame(sf::st_drop_geometry(map))
   } else if (is.data.frame(map)) {
     as.data.frame(map)
   } else {
-    stop("'map' must be an sf object or data frame.")
+    stop("'map' must be an sf object, data frame, or multilayer list containing 'pairs'.")
   }
-  
-  required <- c("id", "id_pu", "id_group", "RTRW", "RZWP3K")
-  missing <- setdiff(required, names(df))
-  if (length(missing) > 0) {
-    stop("Missing required columns: ", paste(missing, collapse = ", "))
+
+  is_multilayer_pairs <- all(c("id_pu", "id_group", "id_rtrw", "id_rzwp3k") %in% names(df)) &&
+    !("id" %in% names(df))
+
+  if (is_multilayer_pairs) {
+    edges <- data.frame(
+      id_pu    = as.character(df$id_pu),
+      r        = as.character(df$id_rtrw),
+      z        = as.character(df$id_rzwp3k),
+      id_group = as.character(df$id_group),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    required <- c("id", "id_pu", "id_group", "RTRW", "RZWP3K")
+    missing <- setdiff(required, names(df))
+    if (length(missing) > 0) {
+      stop("Missing required columns: ", paste(missing, collapse = ", "))
+    }
+
+    df$RTRW[df$RTRW == ""]     <- NA
+    df$RZWP3K[df$RZWP3K == ""] <- NA
+
+    # Build one row per id_pu with the R-side and Z-side ids
+    pu_list <- split(seq_len(nrow(df)), df$id_pu)
+    edges <- data.frame(
+      id_pu    = names(pu_list),
+      r        = vapply(pu_list, function(idx) {
+        x <- df[idx, , drop = FALSE]
+        x$id[which(!is.na(x$RTRW))][1]
+      }, character(1)),
+      z        = vapply(pu_list, function(idx) {
+        x <- df[idx, , drop = FALSE]
+        x$id[which(!is.na(x$RZWP3K))][1]
+      }, character(1)),
+      id_group = vapply(pu_list, function(idx) {
+        as.character(df$id_group[idx[1]])
+      }, character(1)),
+      stringsAsFactors = FALSE
+    )
   }
-  
-  df$RTRW[df$RTRW == ""]     <- NA
-  df$RZWP3K[df$RZWP3K == ""] <- NA
-  
-  # Build one row per id_pu with the R-side and Z-side ids
-  pu_list <- split(seq_len(nrow(df)), df$id_pu)
-  edges <- data.frame(
-    id_pu    = names(pu_list),
-    r        = vapply(pu_list, function(idx) {
-      x <- df[idx, , drop = FALSE]
-      x$id[which(!is.na(x$RTRW))][1]
-    }, character(1)),
-    z        = vapply(pu_list, function(idx) {
-      x <- df[idx, , drop = FALSE]
-      x$id[which(!is.na(x$RZWP3K))][1]
-    }, character(1)),
-    id_group = vapply(pu_list, function(idx) {
-      as.character(df$id_group[idx[1]])
-    }, character(1)),
-    stringsAsFactors = FALSE
-  )
   
   if (any(is.na(edges$r)) || any(is.na(edges$z))) {
     stop("Some id_pu groups lack an R-side or Z-side row.")
@@ -392,7 +450,7 @@ write_id_group_bipartite_plots <- function(map, out_dir, ..., verbose = TRUE) {
 #' PADU vs PADAN view toggle, Yellow-to-Blue shared radial gradient bars,
 #' foreground `0-1` concentric axis labels, radial spoke dividers, striped
 #' `NA` sectors, and `Lindung`/`Budidaya` inner sunburst arcs with dual-band
-#' overlap over `PADU-KI`.
+#' overlap over `PADU-KB`.
 #'
 #' @param idx_map An `sf` or `data.frame` containing `id_col` and one or more
 #'   `idx_padu_*` indicator columns (plus optional `RTRW`, `RZWP3K`, `fungsi`,
@@ -405,7 +463,7 @@ write_id_group_bipartite_plots <- function(map, out_dir, ..., verbose = TRUE) {
 #' @param id_col Character. Name of the Planning Unit identifier column. Default `"id_pu"`.
 #' @param title Character. Widget heading shown above controls.
 #' @param indicators Optional character vector of indicator codes (e.g.
-#'   `c("ke", "hs", "kh", "ki", "rtp", "se")`) to display and order explicitly.
+#'   `c("ke", "hs", "kh", "kb", "rtm", "aks")`) to display and order explicitly.
 #'
 #' @return A `browsable` `htmltools::tagList` suitable for Quarto HTML rendering.
 #' @export
@@ -1024,3 +1082,285 @@ plot_padu_radial_widget <- function(idx_map,
 
   htmltools::browsable(widget)
 }
+
+#' Export Per-Group Spatial Diagnostic Maps with Inset, North Arrow, and Grey Basemap
+#'
+#' @description
+#' Exports one PNG map per `id_group` from a multilayer SERASI object (`adj_full`)
+#' into `out_dir`. Each map includes a clean grey basemap (Esri.WorldGrayCanvas
+#' when available, with light-grey canvas fallback), a top-right inset locator
+#' against the full RTRW + RZWP3K extent, a top-left north arrow, and a compact
+#' multi-column `id_pu` legend on the right.
+#'
+#' @param adj_full Multilayer list (`features`, `pairs`, optional `shared_lines`).
+#' @param eval_units_sf Optional `sf` of `eval_units` (when available for filtered groups).
+#' @param out_dir Output directory path for PNG files.
+#' @param use_basemap Logical; if `TRUE`, attempts `.get_esri_gray_basemap()`.
+#' @param verbose Logical; print progress messages.
+#'
+#' @return Invisibly returns a character vector of written PNG file paths.
+#' @export
+write_id_group_maps <- function(adj_full,
+                                eval_units_sf = NULL,
+                                out_dir,
+                                rtrw_full = NULL,
+                                rzwp3k_full = NULL,
+                                use_basemap = TRUE,
+                                verbose = TRUE) {
+  stopifnot(is.list(adj_full), all(c("features", "pairs") %in% names(adj_full)))
+  out_dir <- gsub("([^:])/+", "\\1/", sub("[/\\\\]+$", "", out_dir))
+  if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(out_dir)) stop("Cannot create output directory: ", out_dir)
+
+  pairs_df <- adj_full$pairs
+  feats_sf <- adj_full$features
+  lines_sf <- adj_full$shared_lines
+
+  if (nrow(pairs_df) == 0L || nrow(feats_sf) == 0L) {
+    if (isTRUE(verbose)) message("[write_id_group_maps] Tidak ada data untuk diplot.")
+    return(invisible(character(0)))
+  }
+
+  # Transform to Web Mercator (3857) if basemap requested, else keep metric CRS
+  use_bm <- isTRUE(use_basemap) && exists(".get_esri_gray_basemap", mode = "function") &&
+    requireNamespace("maptiles", quietly = TRUE) && requireNamespace("tidyterra", quietly = TRUE)
+  target_crs <- if (use_bm) sf::st_crs(3857) else sf::st_crs(feats_sf)
+
+  if (sf::st_crs(feats_sf) != target_crs) feats_sf <- sf::st_transform(feats_sf, target_crs)
+  if (!is.null(lines_sf) && nrow(lines_sf) > 0L && sf::st_crs(lines_sf) != target_crs) {
+    lines_sf <- sf::st_transform(lines_sf, target_crs)
+  }
+  if (!is.null(eval_units_sf) && nrow(eval_units_sf) > 0L && sf::st_crs(eval_units_sf) != target_crs) {
+    eval_units_sf <- sf::st_transform(eval_units_sf, target_crs)
+  }
+
+  # Pre-dissolve & simplify full extent once per source (RTRW / RZWP3K) for clean, fast inset rendering
+  dissolve_source <- function(sf_obj, src_name) {
+    g <- sf::st_geometry(sf::st_zm(sf_obj, drop = TRUE, what = "ZM"))
+    if (sf::st_crs(g) != target_crs) g <- sf::st_transform(g, target_crs)
+    g <- suppressWarnings(sf::st_simplify(g, dTolerance = 500, preserveTopology = TRUE))
+    g <- suppressWarnings(sf::st_make_valid(g))
+    u <- suppressWarnings(sf::st_union(g))
+    sf::st_sf(source = src_name, geometry = sf::st_sfc(u, crs = target_crs))
+  }
+
+  inset_parts <- list()
+  if (!is.null(rtrw_full) && inherits(rtrw_full, "sf") && nrow(rtrw_full) > 0L) {
+    inset_parts <- c(inset_parts, list(dissolve_source(rtrw_full, "RTRW")))
+  }
+  if (!is.null(rzwp3k_full) && inherits(rzwp3k_full, "sf") && nrow(rzwp3k_full) > 0L) {
+    inset_parts <- c(inset_parts, list(dissolve_source(rzwp3k_full, "RZWP3K")))
+  }
+  if (length(inset_parts) == 0L) {
+    for (src_nm in unique(feats_sf$source)) {
+      inset_parts <- c(inset_parts, list(dissolve_source(feats_sf[feats_sf$source == src_nm, , drop = FALSE], src_nm)))
+    }
+  }
+  feats_inset <- dplyr::bind_rows(inset_parts)
+  full_bb <- sf::st_bbox(feats_inset)
+  pad_full_x <- max(1, (full_bb[["xmax"]] - full_bb[["xmin"]]) * 0.04)
+  pad_full_y <- max(1, (full_bb[["ymax"]] - full_bb[["ymin"]]) * 0.04)
+
+  # Pure-grid north arrow grob (zero external package dependency)
+  north_arrow_grob <- grid::grobTree(
+    grid::polygonGrob(
+      x = grid::unit(c(0.5, 0.25, 0.5), "npc"),
+      y = grid::unit(c(0.85, 0.20, 0.35), "npc"),
+      gp = grid::gpar(fill = "#1E293B", col = "#1E293B", lwd = 0.8)
+    ),
+    grid::polygonGrob(
+      x = grid::unit(c(0.5, 0.75, 0.5), "npc"),
+      y = grid::unit(c(0.85, 0.20, 0.35), "npc"),
+      gp = grid::gpar(fill = "#FFFFFF", col = "#1E293B", lwd = 0.8)
+    ),
+    grid::textGrob(
+      label = "N",
+      x = grid::unit(0.5, "npc"),
+      y = grid::unit(0.93, "npc"),
+      gp = grid::gpar(fontsize = 9, fontface = "bold", col = "#1E293B")
+    )
+  )
+
+  groups <- sort(unique(pairs_df$id_group))
+  out_paths <- character(0)
+
+  for (idx in seq_along(groups)) {
+    g <- groups[idx]
+    grp_pairs <- pairs_df[pairs_df$id_group == g, , drop = FALSE]
+    feat_ids  <- unique(c(grp_pairs$id_rtrw, grp_pairs$id_rzwp3k))
+    grp_feats <- feats_sf[feats_sf$id %in% feat_ids, , drop = FALSE]
+    if (nrow(grp_feats) == 0L) next
+
+    grp_eval <- if (!is.null(eval_units_sf) && nrow(eval_units_sf) > 0L) {
+      eval_units_sf[eval_units_sf$id_group == g, , drop = FALSE]
+    } else NULL
+
+    grp_lines <- if (!is.null(lines_sf) && nrow(lines_sf) > 0L) {
+      lines_sf[lines_sf$id_pu %in% grp_pairs$id_pu, , drop = FALSE]
+    } else NULL
+
+    bb <- sf::st_bbox(grp_feats)
+    dx <- max(100, bb[["xmax"]] - bb[["xmin"]])
+    dy <- max(100, bb[["ymax"]] - bb[["ymin"]])
+    xr <- c(bb[["xmin"]] - 0.12 * dx, bb[["xmax"]] + 0.12 * dx)
+    yr <- c(bb[["ymin"]] - 0.12 * dy, bb[["ymax"]] + 0.12 * dy)
+
+    bm_layer <- if (use_bm) {
+      bbox_sfc <- sf::st_as_sfc(sf::st_bbox(c(xmin = xr[1], ymin = yr[1], xmax = xr[2], ymax = yr[2]), crs = target_crs))
+      is_placeholder_tile <- function(r) {
+        vals <- terra::spatSample(r, size = min(2000L, terra::ncell(r)), method = "regular", na.rm = TRUE)
+        if (nrow(vals) == 0L || ncol(vals) < 3L) return(TRUE)
+        mean(vals[[1]] == 204 & vals[[2]] == 204 & vals[[3]] == 204, na.rm = TRUE) > 0.70
+      }
+      tryCatch({
+        z_est <- max(8L, min(15L, as.integer(round(log2(40075016 / max(dx, dy))))))
+        tiles <- maptiles::get_tiles(x = bbox_sfc, provider = "Esri.WorldGrayCanvas", zoom = z_est, crop = TRUE, project = TRUE)
+        if (is_placeholder_tile(tiles) && z_est > 13L) {
+          tiles <- maptiles::get_tiles(x = bbox_sfc, provider = "Esri.WorldGrayCanvas", zoom = 13L, crop = TRUE, project = TRUE)
+        }
+        if (is_placeholder_tile(tiles)) NULL else tidyterra::geom_spatraster_rgb(data = tiles)
+      }, error = function(e) NULL)
+    } else NULL
+
+    p <- ggplot2::ggplot()
+    if (!is.null(bm_layer)) p <- p + bm_layer
+
+    p <- p +
+      ggplot2::geom_sf(
+        data = grp_feats,
+        ggplot2::aes(fill = source),
+        alpha = 0.25, color = "#475569", linewidth = 0.35
+      ) +
+      ggplot2::scale_fill_manual(
+        name = "Keterangan",
+        values = c(RTRW = "#F59E0B", RZWP3K = "#0EA5E9")
+      )
+
+    if (!is.null(grp_eval) && nrow(grp_eval) > 0L) {
+      p <- p + ggplot2::geom_sf(
+        data = grp_eval,
+        ggplot2::aes(color = factor(id_pu)),
+        fill = NA, linewidth = 0.9
+      )
+    }
+
+    eval_ids     <- if (!is.null(grp_eval) && nrow(grp_eval) > 0L) unique(grp_eval$id_pu) else character(0)
+    non_eval_ids <- setdiff(as.character(grp_pairs$id_pu), as.character(eval_ids))
+
+    format_id_ranges <- function(ids_chr) {
+      if (length(ids_chr) == 0L) return("")
+      nums <- suppressWarnings(as.integer(ids_chr))
+      if (anyNA(nums)) return(paste(sort(unique(ids_chr)), collapse = ", "))
+      nums <- sort(unique(nums))
+      splits <- cumsum(c(1L, diff(nums) != 1L))
+      runs <- split(nums, splits)
+      vapply(runs, function(r) {
+        if (length(r) >= 2L) sprintf("%d-%d", r[1], r[length(r)]) else as.character(r[1])
+      }, character(1)) |> paste(collapse = ", ")
+    }
+
+    n_eval <- length(eval_ids)
+    rows_per_col <- max(22L, min(60L, as.integer(ceiling(max(1L, n_eval) / 8L))))
+    ncol_leg <- max(1L, min(10L, as.integer(ceiling(max(1L, n_eval) / rows_per_col))))
+    actual_rows <- as.integer(ceiling(max(1L, n_eval) / ncol_leg))
+    leg_text_sz <- if (n_eval > 150L) 6.5 else 8
+    leg_key_cm  <- if (n_eval > 150L) 0.25 else 0.35
+
+    # Inset locator map (full RTRW + RZWP3K extent + red highlight box)
+    hl_box <- data.frame(
+      xmin = bb[["xmin"]] - max(dx * 0.05, pad_full_x * 0.4),
+      xmax = bb[["xmax"]] + max(dx * 0.05, pad_full_x * 0.4),
+      ymin = bb[["ymin"]] - max(dy * 0.05, pad_full_y * 0.4),
+      ymax = bb[["ymax"]] + max(dy * 0.05, pad_full_y * 0.4)
+    )
+    p_inset <- ggplot2::ggplot() +
+      ggplot2::geom_sf(
+        data = feats_inset,
+        ggplot2::aes(fill = source),
+        alpha = 0.45, color = NA,
+        show.legend = FALSE
+      ) +
+      ggplot2::scale_fill_manual(values = c(RTRW = "#F59E0B", RZWP3K = "#0EA5E9")) +
+      ggplot2::geom_rect(
+        data = hl_box,
+        ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+        fill = "#DC2626", alpha = 0.25, color = "#DC2626", linewidth = 0.7
+      ) +
+      ggplot2::coord_sf(
+        xlim = c(full_bb[["xmin"]] - pad_full_x, full_bb[["xmax"]] + pad_full_x),
+        ylim = c(full_bb[["ymin"]] - pad_full_y, full_bb[["ymax"]] + pad_full_y),
+        expand = FALSE
+      ) +
+      ggplot2::theme_void() +
+      ggplot2::theme(
+        panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#475569", linewidth = 0.6),
+        plot.margin = ggplot2::margin(1, 1, 1, 1)
+      )
+
+    n_total <- nrow(grp_pairs)
+    n_non_eval <- length(unique(non_eval_ids))
+    w_in <- min(20, max(10, 8.2 + ncol_leg * 0.95))
+    panel_w_in <- max(6, w_in - 1.5 - ncol_leg * 0.95)
+    cap_wrap_w <- max(85L, as.integer(round(panel_w_in * 19)))
+    cap_txt <- if (n_non_eval > 0L) {
+      paste(strwrap(sprintf("Daftar pasangan (ID PU) yang tidak dilibatkan dalam analisis (%d): %s",
+                            n_non_eval, format_id_ranges(non_eval_ids)),
+                    width = cap_wrap_w), collapse = "\n")
+    } else NULL
+    n_cap_lines <- if (is.null(cap_txt)) 0L else length(strsplit(cap_txt, "\n", fixed = TRUE)[[1]])
+
+    inset_grob <- grid::grobTree(
+      grid::grobTree(
+        ggplot2::ggplotGrob(p_inset),
+        vp = grid::viewport(x = 0.985, y = 0.985, width = 0.25, height = 0.25, just = c("right", "top"))
+      )
+    )
+    na_grob <- grid::grobTree(
+      grid::grobTree(
+        north_arrow_grob,
+        vp = grid::viewport(x = 0.02, y = 0.98, width = 0.055, height = 0.10, just = c("left", "top"))
+      )
+    )
+
+    p <- p +
+      ggplot2::annotation_custom(grob = inset_grob, xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+      ggplot2::annotation_custom(grob = na_grob,    xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+      ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+      ggplot2::guides(
+        fill  = ggplot2::guide_legend(order = 1, ncol = 1),
+        color = ggplot2::guide_legend(order = 2, ncol = ncol_leg, override.aes = list(fill = NA))
+      ) +
+      ggplot2::labs(
+        title    = sprintf("Peta Sebaran Lokasi Pasangan Bertetangga Grup %s", g),
+        subtitle = sprintf("Total pasangan: %d | Total pasangan yang dilibatkan dalam analisis: %d", n_total, n_eval),
+        caption  = cap_txt,
+        color    = sprintf("Area analisis per ID PU (%d)", n_eval)
+      ) +
+      ggplot2::theme_minimal() +
+      ggplot2::theme(
+        panel.background      = ggplot2::element_rect(fill = "#F1F5F9", color = NA),
+        legend.position       = "right",
+        legend.key.size       = grid::unit(leg_key_cm, "cm"),
+        legend.text           = ggplot2::element_text(size = leg_text_sz),
+        legend.title          = ggplot2::element_text(size = 9, face = "bold"),
+        plot.caption.position = "panel",
+        plot.caption          = ggplot2::element_text(hjust = 0, size = 7.5, color = "#475569")
+      )
+
+    fname <- file.path(out_dir, sprintf("group_map_%s.png", g))
+    if (file.exists(fname)) try(unlink(fname), silent = TRUE)
+    h_in <- min(28, max(7, 2.5 + actual_rows * 0.19) + n_cap_lines * 0.16)
+    ggplot2::ggsave(fname, plot = p, width = w_in, height = h_in, dpi = 150, bg = "white", limitsize = FALSE)
+    if (isTRUE(verbose)) {
+      message(sprintf("[%d/%d] Wrote %s (%.0fx%.0f, %d pairs)",
+                      idx, length(groups), basename(fname), w_in * 150, h_in * 150, nrow(grp_pairs)))
+    }
+    out_paths <- c(out_paths, fname)
+  }
+
+  if (isTRUE(verbose)) message(sprintf("[write_id_group_maps] %d peta grup tersimpan di: %s", length(out_paths), out_dir))
+  invisible(out_paths)
+}
+
+#' Fetch an Esri.WorldGrayCanvas basemap layer for a bounding box in EPSG:3857
+#' @keywords internal

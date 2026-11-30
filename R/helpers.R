@@ -3438,8 +3438,13 @@ save_timing_log <- function(output_dir, filename = "processing_time_log.xlsx") {
       elapsed_min = round(tot_sec / 60, 2)
     )
   )
-  xlsx_path <- file.path(output_dir, filename)
-  openxlsx::write.xlsx(summary_df, xlsx_path)
-  utils::write.csv(summary_df, sub("\\.xlsx$", ".csv", xlsx_path), row.names = FALSE)
+  out_path <- file.path(output_dir, filename)
+  if (grepl("\\.txt$", filename, ignore.case = TRUE)) {
+    lines <- utils::capture.output(print(as.data.frame(summary_df), right = FALSE, row.names = FALSE))
+    writeLines(lines, out_path)
+  } else {
+    openxlsx::write.xlsx(summary_df, out_path)
+    utils::write.csv(summary_df, sub("\\.xlsx$", ".csv", out_path), row.names = FALSE)
+  }
   summary_df
 }

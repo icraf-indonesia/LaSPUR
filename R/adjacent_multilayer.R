@@ -175,6 +175,7 @@
 extract_adjacent_contacts <- function(rtrw,
                                       rzwp,
                                       min_area_ha = 1,
+                                      strict_area_gt = FALSE,
                                       nama_field_rtrw = "RTRW",
                                       nama_field_rzwp = "RZWP3K",
                                       m_precision = 1,
@@ -209,7 +210,7 @@ extract_adjacent_contacts <- function(rtrw,
       zone_class = vapply(.data[[nama_field_rtrw]], .clean_zone_name, character(1)),
       area_ha    = as.numeric(units::set_units(sf::st_area(geometry), "ha"))
     ) %>%
-    dplyr::filter(area_ha >= min_area_ha) %>%
+    dplyr::filter(if (isTRUE(strict_area_gt)) area_ha > min_area_ha else area_ha >= min_area_ha) %>%
     dplyr::select(id, source, zone_class, area_ha, geometry)
 
   rzwp_filter <- rzwp %>%
@@ -219,7 +220,7 @@ extract_adjacent_contacts <- function(rtrw,
       zone_class = vapply(.data[[nama_field_rzwp]], .clean_zone_name, character(1)),
       area_ha    = as.numeric(units::set_units(sf::st_area(geometry), "ha"))
     ) %>%
-    dplyr::filter(area_ha >= min_area_ha) %>%
+    dplyr::filter(if (isTRUE(strict_area_gt)) area_ha > min_area_ha else area_ha >= min_area_ha) %>%
     dplyr::select(id, source, zone_class, area_ha, geometry)
 
   n_precision <- st_get_precision_for_meters(rtrw_filter, m_precision, silent = TRUE)
@@ -347,6 +348,71 @@ extract_adjacent_contacts <- function(rtrw,
   )
 }
 
+#' Filter Complete Multilayer SERASI Result by Area, Index, and Contact Length
+#'
+#' @description
+#' Applies post-SERASI filtering to a complete multilayer object (from
+#' [enrich_adjacent_pairs()] or [flag_adjacent_pu_filters()]) so that full
+#' SERASI identification can be generated and audited before filtering down to
+#' priority pairs for `eval_units` and PADU.
+#'
+#' @param adj_obj Multilayer list (`features`, `pairs`, optional `shared_lines`, `eval_units`).
+#' @param min_area_ha Numeric minimum polygon area (ha) for both RTRW and RZWP3K. Default `5`.
+#' @param strict_area_gt Logical; if `TRUE`, uses `area > min_area_ha` else `>=`. Default `TRUE`.
+#' @param min_idx_serasi Numeric lower bound for `idx_serasi`. Default `0`.
+#' @param max_idx_serasi Numeric upper bound for `idx_serasi` (e.g. `0.5`). Default `0.5`.
+#' @param min_length_m Numeric minimum contact length in meters. Default `1500`.
+#' @param filter_serasi_1 Logical; if `TRUE`, excludes `idx_serasi == 1`. Default `TRUE`.
+#'
+#' @return Filtered multilayer list with synchronized `features`, `pairs`,
+#'   `shared_lines`, and `eval_units`.
+#' @export
+filter_adjacent_serasi <- function(adj_obj,
+                                   min_area_ha = 5,
+                                   strict_area_gt = TRUE,
+                                   min_idx_serasi = 0,
+                                   max_idx_serasi = 0.5,
+                                   min_length_m = 1500,
+                                   filter_serasi_1 = TRUE) {
+  stopifnot(is.list(adj_obj), all(c("features", "pairs") %in% names(adj_obj)))
+  pairs_df <- adj_obj$pairs
+
+  keep <- rep(TRUE, nrow(pairs_df))
+  if (!is.null(min_area_ha) && is.finite(min_area_ha) && min_area_ha > 0) {
+    if (isTRUE(strict_area_gt)) {
+      keep <- keep & (pairs_df$area_ha_rtrw > min_area_ha) & (pairs_df$area_ha_rzwp3k > min_area_ha)
+    } else {
+      keep <- keep & (pairs_df$area_ha_rtrw >= min_area_ha) & (pairs_df$area_ha_rzwp3k >= min_area_ha)
+    }
+  }
+  if (isTRUE(filter_serasi_1)) {
+    keep <- keep & (is.na(pairs_df$idx_serasi) | pairs_df$idx_serasi != 1)
+  }
+  if (!is.null(min_idx_serasi) && is.finite(min_idx_serasi)) {
+    keep <- keep & !is.na(pairs_df$idx_serasi) & (pairs_df$idx_serasi >= min_idx_serasi)
+  }
+  if (!is.null(max_idx_serasi) && is.finite(max_idx_serasi)) {
+    keep <- keep & !is.na(pairs_df$idx_serasi) & (pairs_df$idx_serasi <= max_idx_serasi)
+  }
+  if (!is.null(min_length_m) && is.finite(min_length_m) && min_length_m > 0) {
+    keep <- keep & !is.na(pairs_df$length) & (as.numeric(pairs_df$length) >= min_length_m)
+  }
+
+  pairs_kept <- pairs_df[keep, , drop = FALSE]
+  used_ids   <- unique(c(pairs_kept$id_rtrw, pairs_kept$id_rzwp3k))
+
+  out <- adj_obj
+  out$pairs    <- pairs_kept
+  out$features <- adj_obj$features[adj_obj$features$id %in% used_ids, , drop = FALSE]
+  if ("shared_lines" %in% names(adj_obj) && !is.null(adj_obj$shared_lines)) {
+    out$shared_lines <- adj_obj$shared_lines[adj_obj$shared_lines$id_pu %in% pairs_kept$id_pu, , drop = FALSE]
+  }
+  if ("eval_units" %in% names(adj_obj) && !is.null(adj_obj$eval_units)) {
+    out$eval_units <- adj_obj$eval_units[adj_obj$eval_units$id_pu %in% pairs_kept$id_pu, , drop = FALSE]
+  }
+  out
+}
+
 #' Enrich Adjacent Pairs with SERASI Scores, Zone Function, and Admin Units
 #'
 #' @description
@@ -373,7 +439,9 @@ enrich_adjacent_pairs <- function(adj_obj,
                                   rzwp3k_prioritas,
                                   admin_sf = NULL,
                                   admin_col = NULL,
-                                  filter_serasi_1 = TRUE) {
+                                  filter_serasi_1 = TRUE,
+                                  max_idx_serasi = NULL,
+                                  min_length_m = 0) {
   features_sf     <- adj_obj$features
   pairs_df        <- adj_obj$pairs
   shared_lines_sf <- adj_obj$shared_lines
@@ -408,16 +476,88 @@ enrich_adjacent_pairs <- function(adj_obj,
 
   if (isTRUE(filter_serasi_1)) {
     pairs_df <- pairs_df %>% dplyr::filter(is.na(idx_serasi) | idx_serasi != 1)
-    shared_lines_sf <- shared_lines_sf[shared_lines_sf$id_pu %in% pairs_df$id_pu, , drop = FALSE]
-    used_ids <- unique(c(pairs_df$id_rtrw, pairs_df$id_rzwp3k))
-    features_sf <- features_sf[features_sf$id %in% used_ids, , drop = FALSE]
   }
+  if (!is.null(max_idx_serasi) && is.numeric(max_idx_serasi)) {
+    pairs_df <- pairs_df %>% dplyr::filter(!is.na(idx_serasi) & idx_serasi >= 0 & idx_serasi <= max_idx_serasi)
+  }
+  if (!is.null(min_length_m) && is.numeric(min_length_m) && min_length_m > 0) {
+    pairs_df <- pairs_df %>% dplyr::filter(!is.na(length) & as.numeric(length) >= min_length_m)
+  }
+
+  shared_lines_sf <- shared_lines_sf[shared_lines_sf$id_pu %in% pairs_df$id_pu, , drop = FALSE]
+  used_ids <- unique(c(pairs_df$id_rtrw, pairs_df$id_rzwp3k))
+  features_sf <- features_sf[features_sf$id %in% used_ids, , drop = FALSE]
 
   list(
     features     = features_sf,
     pairs        = pairs_df,
     shared_lines = shared_lines_sf
   )
+}
+
+#' Filter Complete Multilayer SERASI Result by Area, Index, and Contact Length
+#'
+#' @description
+#' Applies post-SERASI filtering to a complete multilayer object (from
+#' [enrich_adjacent_pairs()] or [flag_adjacent_pu_filters()]) so that full
+#' SERASI identification can be generated and audited before filtering down to
+#' priority pairs for `eval_units` and PADU.
+#'
+#' @param adj_obj Multilayer list (`features`, `pairs`, optional `shared_lines`, `eval_units`).
+#' @param min_area_ha Numeric minimum polygon area (ha) for both RTRW and RZWP3K. Default `5`.
+#' @param strict_area_gt Logical; if `TRUE`, uses `area > min_area_ha` else `>=`. Default `TRUE`.
+#' @param min_idx_serasi Numeric lower bound for `idx_serasi`. Default `0`.
+#' @param max_idx_serasi Numeric upper bound for `idx_serasi` (e.g. `0.5`). Default `0.5`.
+#' @param min_length_m Numeric minimum contact length in meters. Default `1500`.
+#' @param filter_serasi_1 Logical; if `TRUE`, excludes `idx_serasi == 1`. Default `TRUE`.
+#'
+#' @return Filtered multilayer list with synchronized `features`, `pairs`,
+#'   `shared_lines`, and `eval_units`.
+#' @export
+filter_adjacent_serasi <- function(adj_obj,
+                                   min_area_ha = 5,
+                                   strict_area_gt = TRUE,
+                                   min_idx_serasi = 0,
+                                   max_idx_serasi = 0.5,
+                                   min_length_m = 1500,
+                                   filter_serasi_1 = TRUE) {
+  stopifnot(is.list(adj_obj), all(c("features", "pairs") %in% names(adj_obj)))
+  pairs_df <- adj_obj$pairs
+
+  keep <- rep(TRUE, nrow(pairs_df))
+  if (!is.null(min_area_ha) && is.finite(min_area_ha) && min_area_ha > 0) {
+    if (isTRUE(strict_area_gt)) {
+      keep <- keep & (pairs_df$area_ha_rtrw > min_area_ha) & (pairs_df$area_ha_rzwp3k > min_area_ha)
+    } else {
+      keep <- keep & (pairs_df$area_ha_rtrw >= min_area_ha) & (pairs_df$area_ha_rzwp3k >= min_area_ha)
+    }
+  }
+  if (isTRUE(filter_serasi_1)) {
+    keep <- keep & (is.na(pairs_df$idx_serasi) | pairs_df$idx_serasi != 1)
+  }
+  if (!is.null(min_idx_serasi) && is.finite(min_idx_serasi)) {
+    keep <- keep & !is.na(pairs_df$idx_serasi) & (pairs_df$idx_serasi >= min_idx_serasi)
+  }
+  if (!is.null(max_idx_serasi) && is.finite(max_idx_serasi)) {
+    keep <- keep & !is.na(pairs_df$idx_serasi) & (pairs_df$idx_serasi <= max_idx_serasi)
+  }
+  if (!is.null(min_length_m) && is.finite(min_length_m) && min_length_m > 0) {
+    keep <- keep & !is.na(pairs_df$length) & (as.numeric(pairs_df$length) >= min_length_m)
+  }
+
+  pairs_kept <- pairs_df[keep, , drop = FALSE]
+  used_ids   <- unique(c(pairs_kept$id_rtrw, pairs_kept$id_rzwp3k))
+
+  out <- adj_obj
+  out$pairs    <- pairs_kept
+  out$features <- adj_obj$features[adj_obj$features$id %in% used_ids, , drop = FALSE]
+  if ("shared_lines" %in% names(adj_obj) && !is.null(adj_obj$shared_lines)) {
+    out$shared_lines <- adj_obj$shared_lines[adj_obj$shared_lines$id_pu %in% pairs_kept$id_pu, , drop = FALSE]
+  }
+  if ("eval_units" %in% names(adj_obj) && !is.null(adj_obj$eval_units)) {
+    out$eval_units <- adj_obj$eval_units[adj_obj$eval_units$id_pu %in% pairs_kept$id_pu, , drop = FALSE]
+  }
+  out
 }
 
 #' Sample Interior Points Along a Shared Contact Line
@@ -773,21 +913,31 @@ build_eval_units <- function(adj_enriched,
 
   eval_sfc <- sf::st_sfc(unname(eval_geoms[as.character(pairs_df$id_pu)]), crs = crs)
   pairs_df$area_eval_ha <- as.numeric(units::set_units(sf::st_area(eval_sfc), "ha"))
+  pairs_df$area_eval_rtrw_ha <- dplyr::case_when(
+    pairs_df$clipped_side == "RTRW" ~ pmax(0, pairs_df$area_eval_ha - pairs_df$area_ha_rzwp3k),
+    TRUE ~ pairs_df$area_ha_rtrw
+  )
+  pairs_df$area_eval_rzwp3k_ha <- dplyr::case_when(
+    pairs_df$clipped_side == "RZWP3K" ~ pmax(0, pairs_df$area_eval_ha - pairs_df$area_ha_rtrw),
+    TRUE ~ pairs_df$area_ha_rzwp3k
+  )
 
   eval_units_sf <- sf::st_sf(
-    id_pu         = pairs_df$id_pu,
-    id_group      = pairs_df$id_group,
-    id_rtrw       = pairs_df$id_rtrw,
-    id_rzwp3k     = pairs_df$id_rzwp3k,
-    RTRW          = pairs_df$RTRW,
-    RZWP3K        = pairs_df$RZWP3K,
-    area_ha       = pairs_df$area_eval_ha,
-    length        = pairs_df$length,
-    idx_serasi    = pairs_df$idx_serasi,
-    fungsi        = pairs_df$fungsi,
-    clipped_side  = pairs_df$clipped_side,
-    clip_radius_m = pairs_df$clip_radius_m,
-    geometry      = eval_sfc
+    id_pu               = pairs_df$id_pu,
+    id_group            = pairs_df$id_group,
+    id_rtrw             = pairs_df$id_rtrw,
+    id_rzwp3k           = pairs_df$id_rzwp3k,
+    RTRW                = pairs_df$RTRW,
+    RZWP3K              = pairs_df$RZWP3K,
+    area_ha             = pairs_df$area_eval_ha,
+    area_eval_rtrw_ha   = pairs_df$area_eval_rtrw_ha,
+    area_eval_rzwp3k_ha = pairs_df$area_eval_rzwp3k_ha,
+    length              = pairs_df$length,
+    idx_serasi          = pairs_df$idx_serasi,
+    fungsi              = pairs_df$fungsi,
+    clipped_side        = pairs_df$clipped_side,
+    clip_radius_m       = pairs_df$clip_radius_m,
+    geometry            = eval_sfc
   )
 
   pairs_clean <- pairs_df %>%
@@ -849,4 +999,529 @@ read_adjacent_multilayer_gpkg <- function(gpkg_path) {
     pairs      = tibble::as_tibble(sf::st_read(gpkg_path, layer = "pairs", quiet = TRUE)),
     eval_units = sf::st_read(gpkg_path, layer = "eval_units", quiet = TRUE)
   )
+}
+
+#' Prepare Multilayer Alternatives with Legal-Layer Lock and Optional Economic NPV
+#'
+#' @description
+#' Generates top-N SERASI alternative zone recommendations on the `pairs` table
+#' of a multilayer PADAN result. Planning units flagged `"Tertapis"` (>50%
+#' overlap with a legal layer) are locked to their legal layer class name
+#' (or marked `"Konflik Kebijakan"` when 2+ legal layers conflict >50%), while
+#' non-overlapping sides are evaluated normally.
+#'
+#' @param pairs_padan Data frame / tibble (`pairs` layer from `idx_padan_multilayer.gpkg`).
+#' @param matriks_serasi Compatibility matrix data frame (`class1`, `class2`, `idx_serasi`).
+#' @param rtrw_prioritas Priority table for RTRW (`RTRW`, `Prioritas`).
+#' @param rzwp3k_prioritas Priority table for RZWP3K (`RZWP3K`, `Prioritas`).
+#' @param npv_lulc Optional NPV lookup table.
+#' @param matriks_land_distribution_rtrw Optional land-use distribution matrix for RTRW.
+#' @param matriks_land_distribution_rzwp3k Optional land-use distribution matrix for RZWP3K.
+#' @param alpha Numeric weight in `[0, 1]` for `idx_serasi` vs `idx_padu_final`. Default `0.5`.
+#' @param n_alt Integer number of top SERASI alternatives to consider. Default `5L`.
+#'
+#' @return A `tibble` with one row per `id_pu` containing alternative zones,
+#'   lock flags, optional economic deltas, and recommended actions.
+#' @export
+prepare_multilayer_alternatives <- function(pairs_padan,
+                                            matriks_serasi,
+                                            rtrw_prioritas,
+                                            rzwp3k_prioritas,
+                                            alt_table = NULL,
+                                            npv_lulc = NULL,
+                                            matriks_land_distribution_rtrw = NULL,
+                                            matriks_land_distribution_rzwp3k = NULL,
+                                            alpha = 0.5,
+                                            n_alt = 5L) {
+  stopifnot(is.data.frame(pairs_padan), is.data.frame(matriks_serasi))
+  df <- tibble::as_tibble(pairs_padan)
+
+  get_compat <- function(x, y) {
+    if (is.na(x) || is.na(y) || grepl("^Konflik Kebijakan", x) || grepl("^Konflik Kebijakan", y)) {
+      return(NA_real_)
+    }
+    val <- matriks_serasi$idx_serasi[matriks_serasi[[1]] == x & matriks_serasi[[2]] == y]
+    if (length(val) == 0L) NA_real_ else as.numeric(val[1])
+  }
+
+  top_alts_for_rtrw <- function(cur_r, partner_z) {
+    if (is.na(partner_z) || grepl("^Konflik Kebijakan", partner_z)) return(character(0))
+    sub <- matriks_serasi[matriks_serasi[[2]] == partner_z & matriks_serasi[[1]] != cur_r, , drop = FALSE]
+    if (nrow(sub) == 0L) return(character(0))
+    sub <- sub[order(as.numeric(sub[[3]]), decreasing = TRUE), , drop = FALSE]
+    head(as.character(sub[[1]]), n_alt)
+  }
+
+  top_alts_for_rz <- function(partner_r, cur_z) {
+    if (is.na(partner_r) || grepl("^Konflik Kebijakan", partner_r)) return(character(0))
+    sub <- matriks_serasi[matriks_serasi[[1]] == partner_r & matriks_serasi[[2]] != cur_z, , drop = FALSE]
+    if (nrow(sub) == 0L) return(character(0))
+    sub <- sub[order(as.numeric(sub[[3]]), decreasing = TRUE), , drop = FALSE]
+    head(as.character(sub[[2]]), n_alt)
+  }
+
+  classify_integrasi <- function(score) {
+    dplyr::case_when(
+      is.na(score) ~ NA_character_,
+      score >= 0.8 ~ "Sangat Terintegrasi",
+      score >= 0.5 ~ "Terintegrasi",
+      score >= 0.25 ~ "Kurang Terintegrasi",
+      TRUE ~ "Tidak Terintegrasi"
+    )
+  }
+
+  has_legal_r <- "legal_class_rtrw" %in% names(df)
+  has_legal_z <- "legal_class_rzwp3k" %in% names(df)
+
+  leg_r <- if (has_legal_r) as.character(df$legal_class_rtrw) else rep(NA_character_, nrow(df))
+  leg_z <- if (has_legal_z) as.character(df$legal_class_rzwp3k) else rep(NA_character_, nrow(df))
+
+  r_locked <- !is.na(leg_r) & nzchar(trimws(leg_r))
+  z_locked <- !is.na(leg_z) & nzchar(trimws(leg_z))
+  r_conf   <- r_locked & grepl("^Konflik Kebijakan", leg_r)
+  z_conf   <- z_locked & grepl("^Konflik Kebijakan", leg_z)
+
+  alt_r <- character(nrow(df))
+  alt_z <- character(nrow(df))
+  opts_r <- character(nrow(df))
+  opts_z <- character(nrow(df))
+
+  user_alt_r <- rep(NA_character_, nrow(df))
+  user_alt_z <- rep(NA_character_, nrow(df))
+  if (!is.null(alt_table) && is.data.frame(alt_table) && "id_pu" %in% names(alt_table)) {
+    m_alt <- match(df$id_pu, alt_table$id_pu)
+    if ("alt_RTRW" %in% names(alt_table)) {
+      user_alt_r <- as.character(alt_table$alt_RTRW[m_alt])
+    }
+    if ("alt_RZWP3K" %in% names(alt_table)) {
+      user_alt_z <- as.character(alt_table$alt_RZWP3K[m_alt])
+    }
+  }
+
+  for (i in seq_len(nrow(df))) {
+    cur_r <- df$RTRW[i]
+    cur_z <- df$RZWP3K[i]
+
+    eff_z <- if (z_locked[i] && !z_conf[i]) leg_z[i] else cur_z
+    eff_r <- if (r_locked[i] && !r_conf[i]) leg_r[i] else cur_r
+
+    if (r_locked[i]) {
+      alt_r[i]  <- if (r_conf[i]) "Konflik Kebijakan" else leg_r[i]
+      opts_r[i] <- leg_r[i]
+    } else {
+      cands_r <- top_alts_for_rtrw(cur_r, eff_z)
+      if (!is.na(user_alt_r[i]) && nzchar(trimws(user_alt_r[i]))) {
+        alt_r[i] <- user_alt_r[i]
+      } else {
+        alt_r[i] <- if (length(cands_r) > 0L) cands_r[1] else cur_r
+      }
+      opts_r[i] <- paste(cands_r, collapse = "; ")
+    }
+
+    if (z_locked[i]) {
+      alt_z[i]  <- if (z_conf[i]) "Konflik Kebijakan" else leg_z[i]
+      opts_z[i] <- leg_z[i]
+    } else {
+      cands_z <- top_alts_for_rz(eff_r, cur_z)
+      if (!is.na(user_alt_z[i]) && nzchar(trimws(user_alt_z[i]))) {
+        alt_z[i] <- user_alt_z[i]
+      } else {
+        alt_z[i] <- if (length(cands_z) > 0L) cands_z[1] else cur_z
+      }
+      opts_z[i] <- paste(cands_z, collapse = "; ")
+    }
+  }
+
+  # Optional Economic NPV delta (per ha * polygon area_ha)
+  econ_r_delta <- rep(0, nrow(df))
+  econ_z_delta <- rep(0, nrow(df))
+  has_npv <- !is.null(npv_lulc) && !is.null(matriks_land_distribution_rtrw) && !is.null(matriks_land_distribution_rzwp3k)
+  if (has_npv) {
+    zone_npv <- function(dist_mat, zone_name) {
+      if (is.na(zone_name) || grepl("^Konflik Kebijakan", zone_name)) return(NA_real_)
+      row_m <- dist_mat[dist_mat[[1]] == zone_name, , drop = FALSE]
+      if (nrow(row_m) == 0L) return(NA_real_)
+      lc_cols <- intersect(names(row_m), as.character(npv_lulc[[1]]))
+      if (length(lc_cols) == 0L) return(NA_real_)
+      weights <- as.numeric(row_m[1, lc_cols, drop = TRUE])
+      npvs    <- as.numeric(npv_lulc[[2]][match(lc_cols, npv_lulc[[1]])])
+      sum(weights * npvs, na.rm = TRUE)
+    }
+    area_r <- if ("area_ha_rtrw" %in% names(df)) as.numeric(df$area_ha_rtrw) else rep(1, nrow(df))
+    area_z <- if ("area_ha_rzwp3k" %in% names(df)) as.numeric(df$area_ha_rzwp3k) else rep(1, nrow(df))
+    for (i in seq_len(nrow(df))) {
+      npv_r_old <- zone_npv(matriks_land_distribution_rtrw, df$RTRW[i])
+      npv_r_new <- zone_npv(matriks_land_distribution_rtrw, alt_r[i])
+      if (is.finite(npv_r_old) && is.finite(npv_r_new)) {
+        econ_r_delta[i] <- (npv_r_new - npv_r_old) * area_r[i]
+      }
+      npv_z_old <- zone_npv(matriks_land_distribution_rzwp3k, df$RZWP3K[i])
+      npv_z_new <- zone_npv(matriks_land_distribution_rzwp3k, alt_z[i])
+      if (is.finite(npv_z_old) && is.finite(npv_z_new)) {
+        econ_z_delta[i] <- (npv_z_new - npv_z_old) * area_z[i]
+      }
+    }
+  }
+
+  priority_rtrw   <- rtrw_prioritas$RTRW[rtrw_prioritas$Prioritas == 1]
+  priority_rzwp3k <- rzwp3k_prioritas$RZWP3K[rzwp3k_prioritas$Prioritas == 1]
+
+  df <- df %>%
+    dplyr::mutate(
+      RTRW_locked        = r_locked,
+      RZWP3K_locked      = z_locked,
+      alt_RTRW           = alt_r,
+      alt_RZWP3K         = alt_z,
+      alt_RTRW_options   = opts_r,
+      alt_RZWP3K_options = opts_z,
+      econ_rtrw_delta    = econ_r_delta,
+      econ_rzwp3k_delta  = econ_z_delta
+    )
+
+  comp_if_rtrw <- purrr::map2_dbl(df$alt_RTRW, df$RZWP3K, get_compat)
+  comp_if_rz   <- purrr::map2_dbl(df$RTRW, df$alt_RZWP3K, get_compat)
+  N_if_rtrw    <- alpha * comp_if_rtrw + (1 - alpha) * df$idx_padu_final
+  N_if_rz      <- alpha * comp_if_rz   + (1 - alpha) * df$idx_padu_final
+  dR           <- N_if_rtrw - df$idx_padan
+  dZ           <- N_if_rz   - df$idx_padan
+
+  recom <- character(nrow(df))
+  r_new <- df$RTRW
+  z_new <- df$RZWP3K
+
+  for (i in seq_len(nrow(df))) {
+    if (r_conf[i] || z_conf[i]) {
+      recom[i] <- "Konflik Kebijakan (Manual)"
+      if (r_locked[i] && !r_conf[i]) r_new[i] <- alt_r[i]
+      if (z_locked[i] && !z_conf[i]) z_new[i] <- alt_z[i]
+      next
+    }
+    if (r_locked[i] && z_locked[i]) {
+      recom[i] <- "Ikuti Kebijakan (Keduanya)"
+      r_new[i] <- alt_r[i]
+      z_new[i] <- alt_z[i]
+      next
+    }
+    if (r_locked[i]) {
+      r_new[i] <- alt_r[i]
+      comp_z_alt <- get_compat(alt_r[i], alt_z[i])
+      comp_z_cur <- get_compat(alt_r[i], df$RZWP3K[i])
+      if (!is.na(comp_z_alt) && !is.na(comp_z_cur) && comp_z_alt > comp_z_cur && !(df$RZWP3K[i] %in% priority_rzwp3k)) {
+        recom[i] <- "Ubah RZ (RTRW Terkunci)"
+        z_new[i] <- alt_z[i]
+      } else {
+        recom[i] <- "Kunci RTRW"
+      }
+      next
+    }
+    if (z_locked[i]) {
+      z_new[i] <- alt_z[i]
+      comp_r_alt <- get_compat(alt_r[i], alt_z[i])
+      comp_r_cur <- get_compat(df$RTRW[i], alt_z[i])
+      if (!is.na(comp_r_alt) && !is.na(comp_r_cur) && comp_r_alt > comp_r_cur && !(df$RTRW[i] %in% priority_rtrw)) {
+        recom[i] <- "Ubah RTRW (RZ Terkunci)"
+        r_new[i] <- alt_r[i]
+      } else {
+        recom[i] <- "Kunci RZ"
+      }
+      next
+    }
+
+    in_pr <- df$RTRW[i] %in% priority_rtrw
+    in_pz <- df$RZWP3K[i] %in% priority_rzwp3k
+    dr_i  <- ifelse(is.na(dR[i]), -Inf, dR[i])
+    dz_i  <- ifelse(is.na(dZ[i]), -Inf, dZ[i])
+
+    if (in_pr && in_pz) {
+      recom[i] <- if (dz_i > dr_i && dz_i > 0) "Ubah RZ" else if (dr_i > dz_i && dr_i > 0) "Ubah RTRW" else "Tetap/Koordinasi"
+    } else if (in_pr && dz_i > 0) {
+      recom[i] <- "Ubah RZ"
+    } else if (in_pz && dr_i > 0) {
+      recom[i] <- "Ubah RTRW"
+    } else if (dr_i > 0 || dz_i > 0) {
+      recom[i] <- if (dr_i >= dz_i) "Ubah RTRW" else "Ubah RZ"
+    } else {
+      recom[i] <- "Tetap/Koordinasi"
+    }
+
+    if (recom[i] == "Ubah RTRW") r_new[i] <- alt_r[i]
+    if (recom[i] == "Ubah RZ")   z_new[i] <- alt_z[i]
+  }
+
+  idx_serasi_new <- purrr::map2_dbl(r_new, z_new, get_compat)
+  idx_padan_new  <- alpha * idx_serasi_new + (1 - alpha) * df$idx_padu_final
+
+  df %>%
+    dplyr::mutate(
+      dR                 = dR,
+      dZ                 = dZ,
+      recommendation     = recom,
+      RTRW_new           = r_new,
+      RZWP3K_new         = z_new,
+      idx_serasi_new     = idx_serasi_new,
+      idx_padan_new      = idx_padan_new,
+      actual_integration = classify_integrasi(idx_padan),
+      recom_integration  = classify_integrasi(idx_padan_new),
+      econ_delta = dplyr::case_when(
+        grepl("Ubah RTRW", recommendation) ~ econ_rtrw_delta,
+        grepl("Ubah RZ", recommendation)   ~ econ_rzwp3k_delta,
+        TRUE ~ 0
+      )
+    )
+}
+
+#' Reconcile Original Identified Adjacent Polygons (Multilayer Step 2)
+#'
+#' @description
+#' Reclassifies the original identified adjacent polygons (`RTRW` and `RZWP3K`
+#' from SERASI) using the agreed decisions in `recon_table_path`, without using
+#' `eval_units` cookie-cutters. When a single polygon (`id_rtrw` or `id_rzwp3k`)
+#' participates in multiple `id_pu` pairs with conflicting decisions, it is
+#' flagged `"Konflik Multi-Pasangan"` and left unchanged; only polygons with a
+#' unanimous decision across pairs are reclassified.
+#'
+#' @param recon_table_path Path to filled reconciliation Excel file or a data frame.
+#' @param ml_obj Multilayer list (`features`, `pairs`, optional `eval_units`).
+#' @param rtrw_vect Original RTRW `sf` polygon layer.
+#' @param rzwp3k_vect Original RZWP3K `sf` polygon layer.
+#' @param matriks_serasi Compatibility matrix data frame.
+#' @param nama_field_rtrw Character column name for RTRW zoning in `rtrw_vect`. Default `"RTRW"`.
+#' @param nama_field_rzwp3k Character column name for RZWP3K zoning in `rzwp3k_vect`. Default `"RZWP3K"`.
+#' @param alpha Numeric weight for `idx_padan_new`. Default `0.5`.
+#'
+#' @return A list with `rtrw_harmonized`, `rzwp3k_harmonized`,
+#'   `features_reconciled`, `pairs_reconciled`, `conflicts_rtrw`, and
+#'   `conflicts_rzwp3k`.
+#' @export
+reconcile_multilayer_step2 <- function(recon_table_path,
+                                       ml_obj,
+                                       rtrw_vect,
+                                       rzwp3k_vect,
+                                       matriks_serasi,
+                                       nama_field_rtrw = "RTRW",
+                                       nama_field_rzwp3k = "RZWP3K",
+                                       alpha = 0.5) {
+  recon_tbl <- if (is.data.frame(recon_table_path)) {
+    tibble::as_tibble(recon_table_path)
+  } else {
+    tibble::as_tibble(openxlsx::read.xlsx(recon_table_path))
+  }
+
+  get_compat <- function(x, y) {
+    if (is.na(x) || is.na(y) || grepl("^Konflik Kebijakan", x) || grepl("^Konflik Kebijakan", y)) {
+      return(NA_real_)
+    }
+    val <- matriks_serasi$idx_serasi[matriks_serasi[[1]] == x & matriks_serasi[[2]] == y]
+    if (length(val) == 0L) NA_real_ else as.numeric(val[1])
+  }
+
+  dec_cols <- intersect(c("id_pu", "user_decision_rtrw", "user_decision_rzwp3k"), names(recon_tbl))
+  if (!"id_pu" %in% dec_cols) stop("Kolom 'id_pu' tidak ditemukan pada tabel rekonsiliasi.")
+
+  dec_clean <- recon_tbl %>%
+    dplyr::select(dplyr::all_of(dec_cols)) %>%
+    dplyr::distinct(id_pu, .keep_all = TRUE)
+
+  pairs_base <- tibble::as_tibble(ml_obj$pairs) %>%
+    dplyr::select(-dplyr::any_of(c("user_decision_rtrw", "user_decision_rzwp3k",
+                                   "RTRW_final", "RZWP3K_final",
+                                   "idx_serasi_new", "idx_padan_new", "delta_idx_padan"))) %>%
+    dplyr::left_join(dec_clean, by = "id_pu")
+
+  if (!"user_decision_rtrw" %in% names(pairs_base))   pairs_base$user_decision_rtrw   <- NA_character_
+  if (!"user_decision_rzwp3k" %in% names(pairs_base)) pairs_base$user_decision_rzwp3k <- NA_character_
+
+  pairs_rec <- pairs_base %>%
+    dplyr::mutate(
+      RTRW_final = dplyr::if_else(
+        !is.na(user_decision_rtrw) & nzchar(trimws(user_decision_rtrw)),
+        as.character(user_decision_rtrw),
+        as.character(RTRW)
+      ),
+      RZWP3K_final = dplyr::if_else(
+        !is.na(user_decision_rzwp3k) & nzchar(trimws(user_decision_rzwp3k)),
+        as.character(user_decision_rzwp3k),
+        as.character(RZWP3K)
+      ),
+      idx_serasi_new  = purrr::map2_dbl(RTRW_final, RZWP3K_final, get_compat),
+      idx_padan_new   = alpha * idx_serasi_new + (1 - alpha) * as.numeric(idx_padu_final),
+      delta_idx_padan = idx_padan_new - as.numeric(idx_padan)
+    )
+
+  aggregate_side <- function(pairs_df, feat_id_col, orig_col, dec_col) {
+    sub <- pairs_df %>%
+      dplyr::select(
+        id_pu = id_pu,
+        feat_id = !!rlang::sym(feat_id_col),
+        z_old   = !!rlang::sym(orig_col),
+        z_dec   = !!rlang::sym(dec_col)
+      )
+    sub %>%
+      dplyr::group_by(feat_id) %>%
+      dplyr::summarise(
+        Zoning_Old = dplyr::first(z_old),
+        n_pairs    = dplyr::n(),
+        .decs      = list(unique(stats::na.omit(z_dec[nzchar(trimws(z_dec)) & !grepl("^Konflik Kebijakan", z_dec)]))),
+        .pairs_str = paste(sprintf("id_pu %s: %s", id_pu, ifelse(is.na(z_dec) | !nzchar(trimws(z_dec)), z_old, z_dec)), collapse = "; "),
+        .groups    = "drop"
+      ) %>%
+      dplyr::mutate(
+        n_uniq_dec = lengths(.decs),
+        conflict_flag = n_uniq_dec > 1L,
+        Zoning_New = dplyr::case_when(
+          n_uniq_dec == 1L ~ vapply(.decs, function(d) d[1], character(1)),
+          TRUE             ~ Zoning_Old
+        ),
+        Reconcile = dplyr::case_when(
+          conflict_flag               ~ "Konflik Multi-Pasangan",
+          Zoning_New != Zoning_Old    ~ "Reconciled",
+          TRUE                        ~ "Unchanged"
+        ),
+        conflict_details = dplyr::if_else(conflict_flag, .pairs_str, NA_character_)
+      ) %>%
+      dplyr::select(feat_id, Zoning_Old, Zoning_New, Reconcile, conflict_flag, conflict_details, n_pairs)
+  }
+
+  agg_r <- aggregate_side(pairs_rec, "id_rtrw",   "RTRW",   "RTRW_final")
+  agg_z <- aggregate_side(pairs_rec, "id_rzwp3k", "RZWP3K", "RZWP3K_final")
+  agg_all <- dplyr::bind_rows(agg_r, agg_z)
+
+  features_rec <- ml_obj$features %>%
+    dplyr::left_join(agg_all, by = c("id" = "feat_id"))
+
+  apply_to_base <- function(base_sf, prefix, zone_col, agg_tbl) {
+    base_out <- base_sf %>%
+      dplyr::mutate(
+        id_feat    = paste0(prefix, dplyr::row_number()),
+        Zoning_Old = as.character(.data[[zone_col]])
+      ) %>%
+      dplyr::left_join(
+        agg_tbl %>% dplyr::select(feat_id, Zoning_New, Reconcile, conflict_flag, conflict_details),
+        by = c("id_feat" = "feat_id")
+      ) %>%
+      dplyr::mutate(
+        Adjacent      = dplyr::if_else(!is.na(Reconcile), "Yes", "No"),
+        Zoning_New    = dplyr::coalesce(Zoning_New, Zoning_Old),
+        Reconcile     = dplyr::coalesce(Reconcile, "Not Adjacent"),
+        conflict_flag = dplyr::coalesce(conflict_flag, FALSE)
+      )
+    base_out
+  }
+
+  rtrw_harm   <- apply_to_base(rtrw_vect,   "R", nama_field_rtrw,   agg_r)
+  rzwp3k_harm <- apply_to_base(rzwp3k_vect, "Z", nama_field_rzwp3k, agg_z)
+
+  list(
+    rtrw_harmonized     = rtrw_harm,
+    rzwp3k_harmonized   = rzwp3k_harm,
+    features_reconciled = features_rec,
+    pairs_reconciled    = pairs_rec,
+    conflicts_rtrw      = agg_r %>% dplyr::filter(conflict_flag),
+    conflicts_rzwp3k    = agg_z %>% dplyr::filter(conflict_flag)
+  )
+}
+
+#' Export Multi-Sheet SERASI Summary Workbook (All Data vs Filtered vs Groups)
+#'
+#' @description
+#' Builds a multi-sheet Excel summary workbook comparing the full SERASI
+#' adjacent dataset and the filtered dataset across `Overview`, `By_id_group`,
+#' `By_Conflict_Combination`, `By_Administration`, `By_SERASI_Index`, and
+#' `By_Function`.
+#'
+#' @param full_pairs Data frame / tibble of all SERASI adjacent pairs.
+#' @param filtered_pairs Data frame / tibble of filtered SERASI pairs.
+#' @param output_path Character path to the output `.xlsx` file.
+#'
+#' @return Invisibly returns the list of summary data frames.
+#' @export
+export_serasi_summary_tables <- function(full_pairs,
+                                         filtered_pairs,
+                                         output_path) {
+  if (!requireNamespace("openxlsx", quietly = TRUE)) stop("Package 'openxlsx' is required.")
+
+  fp <- tibble::as_tibble(full_pairs)
+  sp <- tibble::as_tibble(filtered_pairs)
+
+  summarise_slice <- function(df, label) {
+    if (nrow(df) == 0L) {
+      return(tibble::tibble(
+        dataset          = label,
+        n_pairs          = 0L,
+        n_groups         = 0L,
+        n_rtrw_polygons  = 0L,
+        n_rzwp_polygons  = 0L,
+        total_length_m   = 0,
+        mean_idx_serasi  = NA_real_,
+        n_tertapis       = 0L,
+        n_dilibatkan     = 0L
+      ))
+    }
+    has_pen <- "status_penafisan" %in% names(df)
+    tibble::tibble(
+      dataset          = label,
+      n_pairs          = nrow(df),
+      n_groups         = dplyr::n_distinct(df$id_group),
+      n_rtrw_polygons  = dplyr::n_distinct(df$id_rtrw),
+      n_rzwp_polygons  = dplyr::n_distinct(df$id_rzwp3k),
+      total_length_m   = sum(as.numeric(df$length), na.rm = TRUE),
+      mean_idx_serasi  = mean(as.numeric(df$idx_serasi), na.rm = TRUE),
+      n_tertapis       = if (has_pen) sum(df$status_penafisan == "Tertapis", na.rm = TRUE) else NA_integer_,
+      n_dilibatkan     = if (has_pen) sum(df$status_penafisan == "Dilibatkan", na.rm = TRUE) else NA_integer_
+    )
+  }
+
+  overview <- dplyr::bind_rows(
+    summarise_slice(fp, "All Data (Full SERASI)"),
+    summarise_slice(sp, "Filtered Data")
+  )
+
+  summarise_by <- function(df, group_cols, prefix) {
+    avail <- intersect(group_cols, names(df))
+    if (length(avail) == 0L || nrow(df) == 0L) {
+      return(tibble::tibble())
+    }
+    df %>%
+      dplyr::group_by(dplyr::across(dplyr::all_of(avail))) %>%
+      dplyr::summarise(
+        !!paste0(prefix, "_n_pairs")         := dplyr::n(),
+        !!paste0(prefix, "_n_rtrw")          := dplyr::n_distinct(id_rtrw),
+        !!paste0(prefix, "_n_rzwp3k")        := dplyr::n_distinct(id_rzwp3k),
+        !!paste0(prefix, "_total_length_m")  := sum(as.numeric(length), na.rm = TRUE),
+        !!paste0(prefix, "_mean_idx_serasi") := mean(as.numeric(idx_serasi), na.rm = TRUE),
+        .groups = "drop"
+      )
+  }
+
+  join_summaries <- function(group_cols) {
+    a <- summarise_by(fp, group_cols, "all")
+    b <- summarise_by(sp, group_cols, "filtered")
+    avail <- intersect(group_cols, names(a))
+    if (nrow(a) == 0L) return(b)
+    if (nrow(b) == 0L) return(a)
+    dplyr::full_join(a, b, by = avail)
+  }
+
+  fp$conflict_combination <- paste0(fp$RTRW, " <-> ", fp$RZWP3K)
+  sp$conflict_combination <- if (nrow(sp) > 0L) paste0(sp$RTRW, " <-> ", sp$RZWP3K) else character(0)
+
+  fp$serasi_class <- as.character(fp$idx_serasi)
+  sp$serasi_class <- if (nrow(sp) > 0L) as.character(sp$idx_serasi) else character(0)
+
+  sheets <- list(
+    Overview                = overview,
+    By_id_group             = join_summaries("id_group"),
+    By_Conflict_Combination = join_summaries(c("conflict_combination", "RTRW", "RZWP3K")),
+    By_Administration       = join_summaries("admin"),
+    By_SERASI_Index         = join_summaries(c("idx_serasi", "serasi_class")),
+    By_Function             = join_summaries("fungsi")
+  )
+
+  wb <- openxlsx::createWorkbook()
+  for (nm in names(sheets)) {
+    openxlsx::addWorksheet(wb, nm)
+    openxlsx::writeData(wb, nm, sheets[[nm]])
+  }
+  openxlsx::saveWorkbook(wb, output_path, overwrite = TRUE)
+  invisible(sheets)
 }

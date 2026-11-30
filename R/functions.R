@@ -6191,3 +6191,543 @@ reconciliation_step1 <- function(rtrw_base, rzwp3k_base, overlaps_map,
     rzwp3k = rzwp3k_clean
   )
 }
+
+
+# Penafisan Area Bertetangga (Post-SERASI Spatial Filter) ------------------
+
+#' Prepare and validate polygon filter layers for post-SERASI penafisan
+#'
+#' @keywords internal
+.prepare_filter_layers <- function(filter_layers, target_crs) {
+  if (is.null(filter_layers) || length(filter_layers) == 0L) {
+    return(list())
+  }
+
+  if (is.character(filter_layers)) {
+    filter_layers <- as.list(filter_layers)
+  }
+  if (!is.list(filter_layers)) {
+    stop("filter_layers harus berupa list (atau NULL) berisi objek sf atau path file vektor.")
+  }
+
+  layer_names <- names(filter_layers)
+  if (is.null(layer_names)) {
+    layer_names <- rep("", length(filter_layers))
+  }
+
+  prepared <- list()
+  for (i in seq_along(filter_layers)) {
+    item <- filter_layers[[i]]
+    nm <- trimws(as.character(layer_names[i]))
+    if (is.na(nm) || !nzchar(nm)) {
+      nm <- paste0("filter_", i)
+    }
+
+    if (is.null(item)) {
+      warning(sprintf("Layer filter '%s' bernilai NULL dan dilewati.", nm))
+      next
+    }
+
+    class_col_item  <- NULL
+    class_name_item <- NULL
+    if (is.list(item) && !inherits(item, "sf")) {
+      class_col_item  <- item$class_col
+      class_name_item <- item$class_name
+      if (!is.null(item$sf)) {
+        item <- item$sf
+      } else if (!is.null(item$path)) {
+        item <- item$path
+      } else if (!is.null(item$layer)) {
+        item <- item$layer
+      } else {
+        stop(sprintf("Layer filter '%s' berbentuk list harus memiliki elemen 'path', 'sf', atau 'layer'.", nm))
+      }
+    }
+
+    if (is.character(item)) {
+      if (length(item) != 1L || is.na(item) || !nzchar(trimws(item))) {
+        warning(sprintf("Path layer filter '%s' kosong dan dilewati.", nm))
+        next
+      }
+      if (!file.exists(item)) {
+        warning(sprintf("File layer filter '%s' tidak ditemukan (%s) dan dilewati.", nm, item))
+        next
+      }
+      layer_sf <- load_and_validate_shapefile(item)
+    } else if (inherits(item, "sf")) {
+      layer_sf <- item
+    } else {
+      stop(sprintf("Layer filter '%s' harus berupa objek sf, path file (.shp/.gpkg), atau list(path/sf, class_col/class_name).", nm))
+    }
+
+    layer_sf <- sf::st_zm(layer_sf, drop = TRUE, what = "ZM")
+    layer_sf <- layer_sf[!sf::st_is_empty(layer_sf), , drop = FALSE]
+
+    if (nrow(layer_sf) > 0L) {
+      gtypes <- as.character(sf::st_geometry_type(layer_sf))
+      if (any(gtypes %in% c("GEOMETRYCOLLECTION", "GEOMETRY"))) {
+        layer_sf <- suppressWarnings(sf::st_collection_extract(layer_sf, "POLYGON", warn = FALSE))
+        layer_sf <- layer_sf[!sf::st_is_empty(layer_sf), , drop = FALSE]
+        gtypes <- as.character(sf::st_geometry_type(layer_sf))
+      }
+      is_poly <- gtypes %in% c("POLYGON", "MULTIPOLYGON")
+      if (!all(is_poly)) {
+        if (!any(is_poly)) {
+          stop(sprintf("Layer filter '%s' harus berisi geometri POLYGON atau MULTIPOLYGON.", nm))
+        }
+        warning(sprintf("Layer filter '%s' mengandung geometri non-poligon; fitur non-poligon disaring.", nm))
+        layer_sf <- layer_sf[is_poly, , drop = FALSE]
+      }
+      invalid <- !sf::st_is_valid(layer_sf)
+      if (any(invalid, na.rm = TRUE)) {
+        layer_sf[invalid, ] <- sf::st_make_valid(layer_sf[invalid, ])
+      }
+      layer_sf <- layer_sf[!sf::st_is_empty(layer_sf), , drop = FALSE]
+    }
+
+    if (!is.na(target_crs)) {
+      layer_crs <- sf::st_crs(layer_sf)
+      if (is.na(layer_crs)) {
+        stop(sprintf("Layer filter '%s' tidak memiliki definisi CRS.", nm))
+      }
+      if (layer_crs != target_crs) {
+        layer_sf <- sf::st_transform(layer_sf, target_crs) |> sf::st_make_valid()
+      }
+    }
+
+    legal_vals <- if (!is.null(class_name_item) && length(class_name_item) == 1L &&
+                      !is.na(class_name_item) && nzchar(trimws(class_name_item))) {
+      rep(as.character(class_name_item), nrow(layer_sf))
+    } else if (!is.null(class_col_item) && length(class_col_item) == 1L &&
+               class_col_item %in% names(layer_sf)) {
+      as.character(layer_sf[[class_col_item]])
+    } else {
+      rep(nm, nrow(layer_sf))
+    }
+
+    prepared[[nm]] <- sf::st_sf(
+      legal_class = legal_vals,
+      geometry    = sf::st_geometry(layer_sf)
+    )
+  }
+
+  prepared
+}
+
+#' Compute per-feature overlap percentage against each prepared filter layer
+#'
+#' @keywords internal
+.compute_feature_filter_pct <- function(feat_sf, active_layers) {
+  n_feat <- nrow(feat_sf)
+  n_layers <- length(active_layers)
+  layer_names <- names(active_layers)
+
+  pct_mat <- matrix(0, nrow = n_feat, ncol = n_layers,
+                    dimnames = list(NULL, layer_names))
+  class_mat <- matrix(NA_character_, nrow = n_feat, ncol = n_layers,
+                      dimnames = list(NULL, layer_names))
+  if (n_feat == 0L || n_layers == 0L) {
+    attr(pct_mat, "class_mat") <- class_mat
+    return(pct_mat)
+  }
+
+  feat_geom <- sf::st_geometry(feat_sf)
+  feat_areas <- as.numeric(sf::st_area(feat_geom))
+
+  for (k in seq_len(n_layers)) {
+    layer_sf <- active_layers[[k]]
+    if (nrow(layer_sf) == 0L) next
+
+    hits <- sf::st_intersects(feat_geom, sf::st_geometry(layer_sf))
+    hit_idx <- which(lengths(hits) > 0L)
+    if (length(hit_idx) == 0L) next
+
+    layer_geom <- sf::st_geometry(layer_sf)
+    layer_cls  <- if ("legal_class" %in% names(layer_sf)) as.character(layer_sf$legal_class) else rep(layer_names[k], nrow(layer_sf))
+    for (i in hit_idx) {
+      f_area <- feat_areas[i]
+      if (!is.finite(f_area) || f_area <= 0) next
+
+      h_ids <- hits[[i]]
+      cand <- layer_geom[h_ids]
+      cand_u <- if (length(cand) == 1L) cand else suppressWarnings(sf::st_union(cand))
+      inter <- suppressWarnings(sf::st_intersection(feat_geom[i], cand_u))
+      if (length(inter) == 0L || all(sf::st_is_empty(inter))) next
+
+      inter_area <- sum(as.numeric(sf::st_area(inter)), na.rm = TRUE)
+      if (is.finite(inter_area) && inter_area > 0) {
+        pct_mat[i, k] <- min(100, (inter_area / f_area) * 100)
+        uniq_cls <- unique(stats::na.omit(layer_cls[h_ids]))
+        if (length(uniq_cls) == 1L) {
+          class_mat[i, k] <- uniq_cls[1]
+        } else if (length(uniq_cls) > 1L) {
+          cls_areas <- vapply(h_ids, function(j) {
+            ij <- suppressWarnings(sf::st_intersection(feat_geom[i], layer_geom[j]))
+            if (length(ij) == 0L || all(sf::st_is_empty(ij))) 0 else sum(as.numeric(sf::st_area(ij)), na.rm = TRUE)
+          }, numeric(1))
+          agg <- tapply(cls_areas, layer_cls[h_ids], sum, na.rm = TRUE)
+          class_mat[i, k] <- names(agg)[which.max(agg)]
+        }
+      }
+    }
+  }
+
+  attr(pct_mat, "class_mat") <- class_mat
+  pct_mat
+}
+
+#' Evaluate per-id_pu AND exclusion status and provenance across filter layers
+#'
+#' @keywords internal
+.evaluate_pu_penafisan <- function(id_pu_vec,
+                                   pct_rtrw,
+                                   pct_rzwp3k = NULL,
+                                   layer_names,
+                                   min_overlap_pct = 0,
+                                   rtrw_label = "RTRW",
+                                   rzwp_label = "RZWP3K",
+                                   logic = c("all", "any"),
+                                   strict_gt = FALSE,
+                                   status_labels = c(excluded = "Tidak dilibatkan", included = "Dilibatkan"),
+                                   class_rtrw = NULL,
+                                   class_rzwp3k = NULL) {
+  logic <- match.arg(logic)
+  n_pu <- length(id_pu_vec)
+  n_layers <- length(layer_names)
+
+  if (n_pu == 0L || n_layers == 0L) {
+    return(tibble::tibble(
+      id_pu              = id_pu_vec,
+      status_penafisan   = rep(unname(status_labels["included"]), n_pu),
+      penafisan_layer    = rep(NA_character_, n_pu),
+      n_penafisan_layers = rep(0L, n_pu),
+      legal_class_rtrw   = rep(NA_character_, n_pu),
+      legal_class_rzwp3k = rep(NA_character_, n_pu),
+      legal_conflict     = rep(FALSE, n_pu)
+    ))
+  }
+
+  is_hit <- function(pct) {
+    if (min_overlap_pct == 0 || isTRUE(strict_gt)) pct > min_overlap_pct else pct >= min_overlap_pct
+  }
+
+  hit_r <- is_hit(pct_rtrw)
+  has_two_sides <- !is.null(pct_rzwp3k)
+  hit_z <- if (has_two_sides) is_hit(pct_rzwp3k) else matrix(FALSE, nrow = n_pu, ncol = n_layers)
+  hit_any <- hit_r | hit_z
+
+  overlap_r <- pct_rtrw > 0
+  overlap_z <- if (has_two_sides) pct_rzwp3k > 0 else matrix(FALSE, nrow = n_pu, ncol = n_layers)
+  overlap_any <- overlap_r | overlap_z
+  n_layers_vec <- as.integer(rowSums(overlap_any))
+
+  is_excluded <- if (logic == "any") rowSums(hit_any) >= 1L else rowSums(hit_any) == n_layers
+  status_vec <- ifelse(is_excluded, unname(status_labels["excluded"]), unname(status_labels["included"]))
+
+  resolve_side_legal <- function(hit_mat, cls_mat) {
+    out_cls <- rep(NA_character_, n_pu)
+    out_conf <- rep(FALSE, n_pu)
+    if (is.null(cls_mat)) return(list(cls = out_cls, conf = out_conf))
+    for (i in seq_len(n_pu)) {
+      mk <- which(hit_mat[i, ])
+      if (length(mk) == 0L) next
+      vals <- unique(stats::na.omit(as.character(cls_mat[i, mk])))
+      if (length(vals) == 1L) {
+        out_cls[i] <- vals[1]
+      } else if (length(vals) > 1L) {
+        out_cls[i] <- paste0("Konflik Kebijakan: ", paste(vals, collapse = " | "))
+        out_conf[i] <- TRUE
+      }
+    }
+    list(cls = out_cls, conf = out_conf)
+  }
+
+  leg_r <- resolve_side_legal(hit_r, class_rtrw)
+  leg_z <- if (has_two_sides) resolve_side_legal(hit_z, class_rzwp3k) else list(cls = rep(NA_character_, n_pu), conf = rep(FALSE, n_pu))
+
+  prov_vec <- vapply(seq_len(n_pu), function(i) {
+    matched_k <- which(overlap_any[i, ])
+    if (length(matched_k) == 0L) return(NA_character_)
+
+    parts <- vapply(matched_k, function(k) {
+      if (!has_two_sides) {
+        sprintf("%s (%.1f%%)", layer_names[k], pct_rtrw[i, k])
+      } else {
+        side_parts <- character(0)
+        if (overlap_r[i, k]) side_parts <- c(side_parts, sprintf("%s: %.1f%%", rtrw_label, pct_rtrw[i, k]))
+        if (overlap_z[i, k]) side_parts <- c(side_parts, sprintf("%s: %.1f%%", rzwp_label, pct_rzwp3k[i, k]))
+        sprintf("%s (%s)", layer_names[k], paste(side_parts, collapse = ", "))
+      }
+    }, character(1))
+    paste(parts, collapse = "; ")
+  }, character(1))
+
+  tibble::tibble(
+    id_pu              = id_pu_vec,
+    status_penafisan   = status_vec,
+    penafisan_layer    = prov_vec,
+    n_penafisan_layers = n_layers_vec,
+    legal_class_rtrw   = leg_r$cls,
+    legal_class_rzwp3k = leg_z$cls,
+    legal_conflict     = leg_r$conf | leg_z$conf
+  )
+}
+
+#' Flag Adjacent Planning Units (`id_pu`) Against Spatial Filter Layers
+#'
+#' @description
+#' Evaluates post-SERASI adjacent planning units (`id_pu`) against one or more
+#' polygon vector filter layers (*penafisan*). Each `id_pu` is checked on its
+#' full original `RTRW` and `RZWP3K` geometries independently; boundary-only
+#' touches (`intersection area == 0`) are ignored. Using strict `AND` semantics
+#' across all active filter layers, an `id_pu` is flagged `"Tidak dilibatkan"`
+#' only when it overlaps every configured filter layer (meeting `min_overlap_pct`
+#' on at least one side per layer), and `"Dilibatkan"` otherwise.
+#'
+#' @param x Either an `sf` object (`idx_serasi_map` from classic Step 2 workflow)
+#'   or a multilayer `list` (`adj_enriched` containing `features`, `pairs`, and
+#'   `shared_lines`).
+#' @param filter_layers Named `list` (or `NULL`/empty) of polygon `sf` objects or
+#'   `.shp`/`.gpkg` file paths acting as filter layers. Missing or empty paths
+#'   are skipped with a warning; if no valid layers remain, all `id_pu` are
+#'   marked `"Dilibatkan"`.
+#' @param min_overlap_pct Numeric scalar in `[0, 100)`. Minimum overlap
+#'   percentage relative to an individual polygon's area required to trigger a
+#'   match. Default `0` (requires strictly positive intersection area `> 0`).
+#' @param paired_sf Optional pre-dissolved `sf` object (with separate `RTRW` and
+#'   `RZWP3K` rows per `id_pu`) when `x` is already dissolved into 1 row per
+#'   `id_pu`.
+#' @param id_col Character. Name of the planning unit ID column. Default `"id_pu"`.
+#'
+#' @return Input `x` augmented with `status_penafisan` (`"Dilibatkan"` /
+#'   `"Tidak dilibatkan"`) and `penafisan_layer` (semicolon-separated provenance
+#'   of overlapping filter layers, or `NA_character_`).
+#'
+#' @export
+flag_adjacent_pu_filters <- function(x,
+                                     filter_layers = NULL,
+                                     min_overlap_pct = 0,
+                                     paired_sf = NULL,
+                                     id_col = "id_pu",
+                                     logic = c("all", "any"),
+                                     strict_gt = FALSE,
+                                     status_labels = c(excluded = "Tidak dilibatkan", included = "Dilibatkan")) {
+  logic <- match.arg(logic)
+  if (!is.numeric(min_overlap_pct) || length(min_overlap_pct) != 1L ||
+      is.na(min_overlap_pct) || min_overlap_pct < 0 || min_overlap_pct >= 100) {
+    stop("min_overlap_pct harus berupa angka tunggal dalam rentang [0, 100).")
+  }
+
+  penafisan_cols <- c("status_penafisan", "penafisan_layer", "n_penafisan_layers",
+                      "legal_class_rtrw", "legal_class_rzwp3k", "legal_conflict")
+
+  is_multilayer <- is.list(x) && !inherits(x, "sf") &&
+    all(c("features", "pairs") %in% names(x))
+
+  if (is_multilayer) {
+    features_sf <- x$features
+    pairs_df <- x$pairs
+    if (!inherits(features_sf, "sf")) stop("x$features harus berupa objek sf.")
+    if (!id_col %in% names(pairs_df)) stop(sprintf("Kolom '%s' tidak ditemukan pada x$pairs.", id_col))
+
+    active_layers <- .prepare_filter_layers(filter_layers, sf::st_crs(features_sf))
+    if (length(active_layers) == 0L || nrow(pairs_df) == 0L) {
+      eval_tbl <- .evaluate_pu_penafisan(
+        pairs_df[[id_col]], NULL, NULL, character(0), min_overlap_pct,
+        logic = logic, strict_gt = strict_gt, status_labels = status_labels
+      )
+    } else {
+      pct_feat <- .compute_feature_filter_pct(features_sf, active_layers)
+      cls_feat <- attr(pct_feat, "class_mat")
+      r_idx <- match(pairs_df$id_rtrw, features_sf$id)
+      z_idx <- match(pairs_df$id_rzwp3k, features_sf$id)
+      if (anyNA(r_idx) || anyNA(z_idx)) {
+        stop("Sebagian id_rtrw / id_rzwp3k pada x$pairs tidak ditemukan di x$features.")
+      }
+      eval_tbl <- .evaluate_pu_penafisan(
+        id_pu_vec       = pairs_df[[id_col]],
+        pct_rtrw        = pct_feat[r_idx, , drop = FALSE],
+        pct_rzwp3k      = pct_feat[z_idx, , drop = FALSE],
+        layer_names     = names(active_layers),
+        min_overlap_pct = min_overlap_pct,
+        logic           = logic,
+        strict_gt       = strict_gt,
+        status_labels   = status_labels,
+        class_rtrw      = if (!is.null(cls_feat)) cls_feat[r_idx, , drop = FALSE] else NULL,
+        class_rzwp3k    = if (!is.null(cls_feat)) cls_feat[z_idx, , drop = FALSE] else NULL
+      )
+    }
+
+    pairs_out <- pairs_df[, setdiff(names(pairs_df), penafisan_cols), drop = FALSE]
+    for (col_nm in setdiff(names(eval_tbl), "id_pu")) {
+      pairs_out[[col_nm]] <- eval_tbl[[col_nm]]
+    }
+    x$pairs <- pairs_out
+    return(x)
+  }
+
+  if (!inherits(x, "sf")) {
+    stop("x harus berupa objek sf atau list multilayer (features + pairs).")
+  }
+  if (!id_col %in% names(x)) {
+    stop(sprintf("Kolom '%s' tidak ditemukan pada x.", id_col))
+  }
+
+  active_layers <- .prepare_filter_layers(filter_layers, sf::st_crs(x))
+  pu_ids <- unique(x[[id_col]])
+
+  if (length(active_layers) == 0L || nrow(x) == 0L) {
+    eval_tbl <- .evaluate_pu_penafisan(
+      pu_ids, NULL, NULL, character(0), min_overlap_pct,
+      logic = logic, strict_gt = strict_gt, status_labels = status_labels
+    )
+  } else {
+    geom_source <- if (!is.null(paired_sf)) paired_sf else x
+    if (!inherits(geom_source, "sf")) stop("paired_sf harus berupa objek sf.")
+    if (!id_col %in% names(geom_source)) stop(sprintf("Kolom '%s' tidak ditemukan pada paired_sf.", id_col))
+
+    geom_sub <- geom_source[geom_source[[id_col]] %in% pu_ids, , drop = FALSE]
+    has_paired_cols <- all(c("RTRW", "RZWP3K") %in% names(geom_sub))
+    is_paired_shape <- has_paired_cols &&
+      any(is.na(geom_sub$RTRW) != is.na(geom_sub$RZWP3K))
+
+    if (is_paired_shape) {
+      r_rows <- geom_sub[!is.na(geom_sub$RTRW) & is.na(geom_sub$RZWP3K), , drop = FALSE]
+      z_rows <- geom_sub[!is.na(geom_sub$RZWP3K) & is.na(geom_sub$RTRW), , drop = FALSE]
+
+      if ("id" %in% names(geom_sub)) {
+        uniq_idx <- !duplicated(geom_sub$id)
+        uniq_sf <- geom_sub[uniq_idx, , drop = FALSE]
+        pct_uniq <- .compute_feature_filter_pct(uniq_sf, active_layers)
+        cls_uniq <- attr(pct_uniq, "class_mat")
+        r_m <- match(r_rows$id, uniq_sf$id)
+        z_m <- match(z_rows$id, uniq_sf$id)
+        pct_r <- pct_uniq[r_m, , drop = FALSE]
+        pct_z <- pct_uniq[z_m, , drop = FALSE]
+        cls_r <- if (!is.null(cls_uniq)) cls_uniq[r_m, , drop = FALSE] else NULL
+        cls_z <- if (!is.null(cls_uniq)) cls_uniq[z_m, , drop = FALSE] else NULL
+      } else {
+        pct_r <- .compute_feature_filter_pct(r_rows, active_layers)
+        pct_z <- .compute_feature_filter_pct(z_rows, active_layers)
+        cls_r <- attr(pct_r, "class_mat")
+        cls_z <- attr(pct_z, "class_mat")
+      }
+
+      r_match <- match(pu_ids, r_rows[[id_col]])
+      z_match <- match(pu_ids, z_rows[[id_col]])
+      n_l <- length(active_layers)
+      pct_r_pu <- matrix(0, nrow = length(pu_ids), ncol = n_l, dimnames = list(NULL, names(active_layers)))
+      pct_z_pu <- matrix(0, nrow = length(pu_ids), ncol = n_l, dimnames = list(NULL, names(active_layers)))
+      cls_r_pu <- matrix(NA_character_, nrow = length(pu_ids), ncol = n_l, dimnames = list(NULL, names(active_layers)))
+      cls_z_pu <- matrix(NA_character_, nrow = length(pu_ids), ncol = n_l, dimnames = list(NULL, names(active_layers)))
+      if (any(!is.na(r_match))) {
+        pct_r_pu[!is.na(r_match), ] <- pct_r[r_match[!is.na(r_match)], , drop = FALSE]
+        if (!is.null(cls_r)) cls_r_pu[!is.na(r_match), ] <- cls_r[r_match[!is.na(r_match)], , drop = FALSE]
+      }
+      if (any(!is.na(z_match))) {
+        pct_z_pu[!is.na(z_match), ] <- pct_z[z_match[!is.na(z_match)], , drop = FALSE]
+        if (!is.null(cls_z)) cls_z_pu[!is.na(z_match), ] <- cls_z[z_match[!is.na(z_match)], , drop = FALSE]
+      }
+
+      eval_tbl <- .evaluate_pu_penafisan(
+        id_pu_vec       = pu_ids,
+        pct_rtrw        = pct_r_pu,
+        pct_rzwp3k      = pct_z_pu,
+        layer_names     = names(active_layers),
+        min_overlap_pct = min_overlap_pct,
+        logic           = logic,
+        strict_gt       = strict_gt,
+        status_labels   = status_labels,
+        class_rtrw      = cls_r_pu,
+        class_rzwp3k    = cls_z_pu
+      )
+    } else {
+      pct_single <- .compute_feature_filter_pct(geom_sub, active_layers)
+      cls_single <- attr(pct_single, "class_mat")
+      row_match <- match(pu_ids, geom_sub[[id_col]])
+      pct_pu <- pct_single[row_match, , drop = FALSE]
+      cls_pu <- if (!is.null(cls_single)) cls_single[row_match, , drop = FALSE] else NULL
+      eval_tbl <- .evaluate_pu_penafisan(
+        id_pu_vec       = pu_ids,
+        pct_rtrw        = pct_pu,
+        pct_rzwp3k      = NULL,
+        layer_names     = names(active_layers),
+        min_overlap_pct = min_overlap_pct,
+        logic           = logic,
+        strict_gt       = strict_gt,
+        status_labels   = status_labels,
+        class_rtrw      = cls_pu
+      )
+    }
+  }
+
+  x_clean <- x[, setdiff(names(x), penafisan_cols), drop = FALSE]
+  idx_join <- match(x_clean[[id_col]], eval_tbl$id_pu)
+  for (col_nm in setdiff(names(eval_tbl), "id_pu")) {
+    x_clean[[col_nm]] <- eval_tbl[[col_nm]][idx_join]
+  }
+  x_clean
+}
+
+#' Remove Excluded (`"Tidak dilibatkan"`) Planning Units After Penafisan
+#'
+#' @description
+#' Filters a flagged SERASI result (from `flag_adjacent_pu_filters()`) to retain
+#' only `"Dilibatkan"` planning units (`id_pu`) before downstream `eval_units`
+#' construction or PADU evaluation. Synchronizes `features`, `pairs`,
+#' `shared_lines`, and `eval_units` when given a multilayer object.
+#'
+#' @param flagged_obj Flagged `sf` object or multilayer `list` containing
+#'   `status_penafisan`.
+#' @param keep_status Character value to retain. Default `"Dilibatkan"`.
+#' @param id_col Character. Name of the planning unit ID column. Default `"id_pu"`.
+#'
+#' @return Filtered object of the same type as `flagged_obj`. Errors if zero
+#'   planning units remain.
+#'
+#' @export
+filter_serasi_penafisan <- function(flagged_obj,
+                                    keep_status = "Dilibatkan",
+                                    id_col = "id_pu") {
+  is_multilayer <- is.list(flagged_obj) && !inherits(flagged_obj, "sf") &&
+    all(c("features", "pairs") %in% names(flagged_obj))
+
+  if (is_multilayer) {
+    pairs_df <- flagged_obj$pairs
+    if (!"status_penafisan" %in% names(pairs_df)) {
+      stop("Kolom 'status_penafisan' belum tersedia pada pairs. Jalankan flag_adjacent_pu_filters() terlebih dahulu.")
+    }
+    pairs_kept <- pairs_df[pairs_df$status_penafisan == keep_status, , drop = FALSE]
+    if (nrow(pairs_kept) == 0L) {
+      stop("Semua id_pu berstatus 'Tidak dilibatkan' setelah penafisan; tidak ada unit yang tersisa untuk dilanjutkan ke tahap PADU.")
+    }
+    kept_pu <- pairs_kept[[id_col]]
+    used_ids <- unique(c(pairs_kept$id_rtrw, pairs_kept$id_rzwp3k))
+
+    flagged_obj$pairs <- pairs_kept
+    flagged_obj$features <- flagged_obj$features[flagged_obj$features$id %in% used_ids, , drop = FALSE]
+    if ("shared_lines" %in% names(flagged_obj) && !is.null(flagged_obj$shared_lines)) {
+      flagged_obj$shared_lines <- flagged_obj$shared_lines[
+        flagged_obj$shared_lines[[id_col]] %in% kept_pu, , drop = FALSE
+      ]
+    }
+    if ("eval_units" %in% names(flagged_obj) && !is.null(flagged_obj$eval_units)) {
+      flagged_obj$eval_units <- flagged_obj$eval_units[
+        flagged_obj$eval_units[[id_col]] %in% kept_pu, , drop = FALSE
+      ]
+    }
+    return(flagged_obj)
+  }
+
+  if (!inherits(flagged_obj, "sf")) {
+    stop("flagged_obj harus berupa objek sf atau list multilayer.")
+  }
+  if (!"status_penafisan" %in% names(flagged_obj)) {
+    stop("Kolom 'status_penafisan' belum tersedia. Jalankan flag_adjacent_pu_filters() terlebih dahulu.")
+  }
+  out <- flagged_obj[flagged_obj$status_penafisan == keep_status, , drop = FALSE]
+  if (nrow(out) == 0L) {
+    stop("Semua id_pu berstatus 'Tidak dilibatkan' setelah penafisan; tidak ada unit yang tersisa untuk dilanjutkan ke tahap PADU.")
+  }
+  out
+}
