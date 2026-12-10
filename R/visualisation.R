@@ -1459,80 +1459,258 @@ write_id_group_maps <- function(adj_full,
   out_png
 }
 
-#' Render an overall-extent inset locator map showing where id_pu sits in RTRW & RZWP3K extent
+#' Render an inset locator map using the exact write_id_group_maps() style
 #' @keywords internal
-.render_id_pu_inset_map <- function(bb_r0,
-                                    bb_z0,
+.render_id_pu_inset_map <- function(feats_inset,
                                     full_bb,
                                     hl_box,
-                                    focus_pt = NULL,
                                     out_png,
-                                    inset_bm_layer = NULL,
-                                    crs = NULL,
                                     dpi = 150) {
   pad_x <- max(1, (full_bb[["xmax"]] - full_bb[["xmin"]]) * 0.04)
   pad_y <- max(1, (full_bb[["ymax"]] - full_bb[["ymin"]]) * 0.04)
-  xr <- c(full_bb[["xmin"]] - pad_x, full_bb[["xmax"]] + pad_x)
-  yr <- c(full_bb[["ymin"]] - pad_y, full_bb[["ymax"]] + pad_y)
 
-  to_3857_df <- function(bb_vec, src_crs) {
-    sfc <- sf::st_transform(
-      sf::st_as_sfc(sf::st_bbox(c(xmin = bb_vec[["xmin"]], ymin = bb_vec[["ymin"]], xmax = bb_vec[["xmax"]], ymax = bb_vec[["ymax"]]), crs = src_crs)),
-      3857
-    )
-    b <- sf::st_bbox(sfc)
-    data.frame(xmin = b[["xmin"]], xmax = b[["xmax"]], ymin = b[["ymin"]], ymax = b[["ymax"]])
-  }
-
-  if (!is.null(inset_bm_layer) && !is.null(crs)) {
-    r_df  <- to_3857_df(bb_r0, crs)
-    z_df  <- to_3857_df(bb_z0, crs)
-    hl_df <- to_3857_df(c(xmin = hl_box$xmin, ymin = hl_box$ymin, xmax = hl_box$xmax, ymax = hl_box$ymax), crs)
-    vp_df <- to_3857_df(c(xmin = xr[1], ymin = yr[1], xmax = xr[2], ymax = yr[2]), crs)
-    xr_p  <- c(vp_df$xmin, vp_df$xmax)
-    yr_p  <- c(vp_df$ymin, vp_df$ymax)
-    pt_p  <- if (!is.null(focus_pt) && nrow(focus_pt) > 0L) sf::st_transform(focus_pt, 3857) else NULL
-  } else {
-    r_df  <- data.frame(xmin = bb_r0[["xmin"]], xmax = bb_r0[["xmax"]], ymin = bb_r0[["ymin"]], ymax = bb_r0[["ymax"]])
-    z_df  <- data.frame(xmin = bb_z0[["xmin"]], xmax = bb_z0[["xmax"]], ymin = bb_z0[["ymin"]], ymax = bb_z0[["ymax"]])
-    hl_df <- hl_box
-    xr_p  <- xr
-    yr_p  <- yr
-    pt_p  <- focus_pt
-  }
-
-  p <- ggplot2::ggplot()
-  if (!is.null(inset_bm_layer)) p <- p + inset_bm_layer
-  p <- p +
+  p <- ggplot2::ggplot() +
+    ggplot2::geom_sf(data = feats_inset, fill = "#CBD5E1", color = "#94A3B8", linewidth = 0.15) +
     ggplot2::geom_rect(
-      data = r_df,
+      data = hl_box,
       ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-      fill = "#FEF3C7", color = "#D97706", linewidth = 0.5, alpha = 0.25
+      fill = "#DC2626", alpha = 0.25, color = "#DC2626", linewidth = 0.8
     ) +
-    ggplot2::geom_rect(
-      data = z_df,
-      ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-      fill = "#E0F2FE", color = "#0284C7", linewidth = 0.5, alpha = 0.20
+    ggplot2::coord_sf(
+      xlim = c(full_bb[["xmin"]] - pad_x, full_bb[["xmax"]] + pad_x),
+      ylim = c(full_bb[["ymin"]] - pad_y, full_bb[["ymax"]] + pad_y),
+      expand = FALSE
     ) +
-    ggplot2::geom_rect(
-      data = hl_df,
-      ggplot2::aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
-      fill = "#DC2626", alpha = 0.30, color = "#DC2626", linewidth = 0.9
-    )
-
-  if (!is.null(pt_p) && nrow(pt_p) > 0L) {
-    p <- p + ggplot2::geom_sf(data = pt_p, color = "#DC2626", size = 2.6, shape = 16)
-  }
-
-  p <- p +
-    ggplot2::coord_sf(xlim = xr_p, ylim = yr_p, expand = FALSE) +
     ggplot2::theme_void() +
     ggplot2::theme(
-      panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#94A3B8", linewidth = 0.6),
+      panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#475569", linewidth = 0.6),
       plot.margin = ggplot2::margin(2, 2, 2, 2)
     )
 
-  ggplot2::ggsave(out_png, plot = p, width = 2.8, height = 2.5, dpi = dpi, bg = "white")
+  ggplot2::ggsave(out_png, plot = p, width = 3.2, height = 2.8, dpi = dpi, bg = "white")
+  out_png
+}
+
+#' Render a 6-row master collage of all 14 PADU input layers zoomed to id_pu
+#' @keywords internal
+.render_padu_collage <- function(padu_layers,
+                                 zoom_ref,
+                                 xr,
+                                 yr,
+                                 scores,
+                                 pu_id,
+                                 out_png,
+                                 dpi = 150) {
+  target_crs <- sf::st_crs(zoom_ref)
+  bbox_sfc <- sf::st_as_sfc(sf::st_bbox(c(xmin = xr[1], ymin = yr[1], xmax = xr[2], ymax = yr[2]), crs = target_crs))
+
+  empty_panel <- function(title_txt, msg = "Layer tidak tersedia") {
+    ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0.5, y = 0.5, label = msg, size = 2.8, color = "#64748B") +
+      ggplot2::labs(title = title_txt) +
+      ggplot2::theme_void() +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(size = 8.5, face = "bold", hjust = 0.5, margin = ggplot2::margin(b = 3)),
+        panel.background = ggplot2::element_rect(fill = "#F8FAFC", color = "#CBD5E1", linewidth = 0.4),
+        plot.margin = ggplot2::margin(2, 2, 2, 2)
+      )
+  }
+
+  make_raster_panel <- function(rast_obj, title_txt, legend_lbl) {
+    if (is.null(rast_obj)) return(empty_panel(title_txt))
+    r_crop <- tryCatch({
+      bb_r <- if (!terra::same.crs(rast_obj, target_crs$wkt)) {
+        terra::ext(sf::st_bbox(sf::st_transform(bbox_sfc, terra::crs(rast_obj))))
+      } else {
+        terra::ext(xr[1], xr[2], yr[1], yr[2])
+      }
+      rc <- terra::crop(rast_obj, bb_r)
+      if (!terra::same.crs(rc, target_crs$wkt)) terra::project(rc, target_crs$wkt) else rc
+    }, error = function(e) NULL)
+
+    if (is.null(r_crop) || terra::ncell(r_crop) == 0L) return(empty_panel(title_txt))
+    df_r <- terra::as.data.frame(r_crop, xy = TRUE, na.rm = TRUE)
+    if (nrow(df_r) == 0L || ncol(df_r) < 3L) return(empty_panel(title_txt))
+    names(df_r)[3] <- "val"
+
+    ggplot2::ggplot() +
+      ggplot2::geom_raster(data = df_r, ggplot2::aes(x = x, y = y, fill = val)) +
+      ggplot2::scale_fill_viridis_c(name = legend_lbl, option = "D", na.value = "transparent") +
+      ggplot2::geom_sf(data = zoom_ref, fill = NA, color = "#DC2626", linewidth = 0.7) +
+      ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+      ggplot2::labs(title = title_txt) +
+      ggplot2::theme_void() +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(size = 8.5, face = "bold", hjust = 0.5, margin = ggplot2::margin(b = 2)),
+        legend.position = "bottom",
+        legend.key.width = grid::unit(0.50, "cm"),
+        legend.key.height = grid::unit(0.20, "cm"),
+        legend.title = ggplot2::element_text(size = 6.5),
+        legend.text = ggplot2::element_text(size = 6),
+        legend.margin = ggplot2::margin(t = 1, b = 0),
+        panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#CBD5E1", linewidth = 0.4),
+        plot.margin = ggplot2::margin(2, 2, 2, 2)
+      )
+  }
+
+  make_vector_panel <- function(vect_obj, col_nm, title_txt, legend_lbl, fixed_fill = NULL, legend_pos = "bottom") {
+    if (is.null(vect_obj) || nrow(vect_obj) == 0L) return(empty_panel(title_txt))
+    bb_use <- if (sf::st_crs(vect_obj) != target_crs) sf::st_transform(bbox_sfc, sf::st_crs(vect_obj)) else bbox_sfc
+    hit <- suppressWarnings(lengths(sf::st_intersects(vect_obj, bb_use)) > 0L)
+    sub_v <- if (any(hit)) vect_obj[hit, , drop = FALSE] else NULL
+    if (is.null(sub_v) || nrow(sub_v) == 0L) {
+      return(
+        ggplot2::ggplot() +
+          ggplot2::geom_sf(data = zoom_ref, fill = NA, color = "#DC2626", linewidth = 0.7) +
+          ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+          ggplot2::labs(title = title_txt, subtitle = "Tidak ada fitur di area") +
+          ggplot2::theme_void() +
+          ggplot2::theme(
+            plot.title = ggplot2::element_text(size = 8.5, face = "bold", hjust = 0.5),
+            plot.subtitle = ggplot2::element_text(size = 6.5, color = "#64748B", hjust = 0.5),
+            panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#CBD5E1", linewidth = 0.4),
+            plot.margin = ggplot2::margin(2, 2, 2, 2)
+          )
+      )
+    }
+    if (sf::st_crs(sub_v) != target_crs) sub_v <- sf::st_transform(sub_v, target_crs)
+
+    geom_types <- unique(as.character(sf::st_geometry_type(sub_v)))
+    is_line <- all(grepl("LINE", geom_types, fixed = TRUE))
+
+    if (is_line) {
+      sub_v$.cat <- legend_lbl
+      p <- ggplot2::ggplot() +
+        ggplot2::geom_sf(data = sub_v, ggplot2::aes(color = .cat), linewidth = 0.7) +
+        ggplot2::scale_color_manual(name = NULL, values = stats::setNames(fixed_fill %||_val% "#0284C7", legend_lbl))
+    } else if (!is.null(fixed_fill)) {
+      sub_v$.cat <- legend_lbl
+      p <- ggplot2::ggplot() +
+        ggplot2::geom_sf(data = sub_v, ggplot2::aes(fill = .cat), color = "#334155", linewidth = 0.2, alpha = 0.85) +
+        ggplot2::scale_fill_manual(name = NULL, values = stats::setNames(fixed_fill, legend_lbl))
+    } else {
+      sub_v$.cat <- if (!is.null(col_nm) && col_nm %in% names(sub_v)) as.character(sub_v[[col_nm]]) else legend_lbl
+      cats <- sort(unique(sub_v$.cat))
+      if (length(cats) > 6L) {
+        top_c <- names(sort(table(sub_v$.cat), decreasing = TRUE))[1:5]
+        sub_v$.cat <- ifelse(sub_v$.cat %in% top_c, sub_v$.cat, "Lainnya")
+      }
+      p <- ggplot2::ggplot() +
+        ggplot2::geom_sf(data = sub_v, ggplot2::aes(fill = .cat), color = "#475569", linewidth = 0.2, alpha = 0.85) +
+        ggplot2::scale_fill_brewer(name = NULL, palette = "Set2")
+    }
+
+    p +
+      ggplot2::geom_sf(data = zoom_ref, fill = NA, color = "#DC2626", linewidth = 0.7) +
+      ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+      ggplot2::labs(title = title_txt) +
+      ggplot2::theme_void() +
+      ggplot2::theme(
+        plot.title = ggplot2::element_text(size = 8.5, face = "bold", hjust = 0.5, margin = ggplot2::margin(b = 2)),
+        legend.position = legend_pos,
+        legend.key.size = grid::unit(0.26, "cm"),
+        legend.text = ggplot2::element_text(size = 6.0),
+        legend.margin = ggplot2::margin(t = 1, b = 0),
+        panel.background = ggplot2::element_rect(fill = "#FFFFFF", color = "#CBD5E1", linewidth = 0.4),
+        plot.margin = ggplot2::margin(2, 2, 2, 2)
+      )
+  }
+
+  `%||_val%` <- function(a, b) if (!is.null(a)) a else b
+  ke_col <- if (!is.null(padu_layers$lulc_col)) padu_layers$lulc_col else intersect(c("LC", "PL2024", "REMARK", "KELAS", "NAMOBJ"), names(padu_layers$lulc))[1]
+  ki_col <- if (!is.null(padu_layers$krb_col))  padu_layers$krb_col  else intersect(c("KELAS", "KRB", "REMARK", "NAMOBJ"), names(padu_layers$krb))[1]
+
+  rows_spec <- list(
+    list(
+      label = sprintf("PADU-KE\nSkor: %s", scores$ke),
+      plots = list(
+        make_vector_panel(padu_layers$lulc, ke_col, "Tutupan Lahan (LULC)", "LULC", legend_pos = "right")
+      ),
+      slot_w = 0.42
+    ),
+    list(
+      label = sprintf("PADU-HS\nSkor: %s", scores$hs),
+      plots = list(
+        make_vector_panel(padu_layers$river, NULL, "Jaringan Sungai", "Sungai", fixed_fill = "#0284C7"),
+        make_raster_panel(padu_layers$tss,         "Konsentrasi TSS", "TSS (mg/L)")
+      )
+    ),
+    list(
+      label = sprintf("PADU-KH\nSkor: %s", scores$kh),
+      plots = list(
+        make_vector_panel(padu_layers$coral,    NULL, "Terumbu Karang", "Coral",    fixed_fill = "#F97316"),
+        make_vector_panel(padu_layers$seagrass, NULL, "Padang Lamun",   "Seagrass", fixed_fill = "#10B981"),
+        make_vector_panel(padu_layers$mangrove, NULL, "Mangrove",       "Mangrove", fixed_fill = "#15803D")
+      )
+    ),
+    list(
+      label = sprintf("PADU-RTm\nSkor: %s", scores$rtp),
+      plots = list(
+        make_raster_panel(padu_layers$industry,  "Jarak ke Pabrik",         "Jarak (m)"),
+        make_raster_panel(padu_layers$pelayaran, "Jarak ke Alur Pelayaran", "Jarak (m)"),
+        make_raster_panel(padu_layers$popdens,   "Kepadatan Penduduk",      "Jiwa/km2")
+      )
+    ),
+    list(
+      label = sprintf("PADU-AKS\nSkor: %s", scores$se),
+      plots = list(
+        make_raster_panel(padu_layers$rs,        "Jarak ke Rumah Sakit", "Jarak (m)"),
+        make_raster_panel(padu_layers$pelabuhan, "Jarak ke Pelabuhan",   "Jarak (m)"),
+        make_raster_panel(padu_layers$pasar,     "Jarak ke Pasar",       "Jarak (m)"),
+        make_raster_panel(padu_layers$jalan,     "Jarak ke Jalan",       "Jarak (m)")
+      )
+    ),
+    list(
+      label = sprintf("PADU-KB\nSkor: %s", scores$ki),
+      plots = list(
+        make_vector_panel(padu_layers$krb, ki_col, "Kawasan Rawan Bencana (KRB)", "KRB")
+      )
+    )
+  )
+
+  grDevices::png(out_png, width = 12.5, height = 14.0, units = "in", res = dpi, bg = "white")
+  on.exit(grDevices::dev.off(), add = TRUE)
+  grid::grid.newpage()
+
+  # Master title at top (3.5%), then 6 compact equal rows
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(7, 1, heights = grid::unit(c(0.035, rep(0.965 / 6, 6)), "npc"))))
+  grid::grid.text(
+    sprintf("Kolase Peta Input PADU — ID PU %s", pu_id),
+    vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1),
+    gp = grid::gpar(fontsize = 13, fontface = "bold", col = "#0F172A")
+  )
+
+  for (r_idx in seq_along(rows_spec)) {
+    row_obj <- rows_spec[[r_idx]]
+    row_bg <- if (r_idx %% 2L == 1L) "#FFFFFF" else "#F1F5F9"
+    grid::pushViewport(grid::viewport(layout.pos.row = r_idx + 1L, layout.pos.col = 1))
+    grid::grid.rect(gp = grid::gpar(fill = row_bg, col = "#CBD5E1", lwd = 0.5))
+
+    # Left-justified row header (12% width)
+    grid::pushViewport(grid::viewport(x = 0.006, y = 0.5, width = 0.115, height = 0.92, just = c("left", "center")))
+    grid::grid.rect(gp = grid::gpar(fill = "#E2E8F0", col = "#94A3B8", lwd = 0.6))
+    grid::grid.text(
+      row_obj$label,
+      x = grid::unit(0.08, "npc"), y = grid::unit(0.5, "npc"),
+      just = c("left", "center"),
+      gp = grid::gpar(fontsize = 9.5, fontface = "bold", col = "#0F172A")
+    )
+    grid::popViewport()
+
+    # Right area: 4-slot left-aligned (rata kiri) layout
+    n_p <- length(row_obj$plots)
+    slot_w <- if (!is.null(row_obj$slot_w)) row_obj$slot_w else 0.25
+    grid::pushViewport(grid::viewport(x = 0.128, y = 0.5, width = 0.866, height = 0.96, just = c("left", "center")))
+    for (p_idx in seq_len(n_p)) {
+      px <- (p_idx - 1) * slot_w
+      print(
+        row_obj$plots[[p_idx]],
+        vp = grid::viewport(x = px, y = 0.5, width = slot_w - 0.008, height = 1.0, just = c("left", "center"))
+      )
+    }
+    grid::popViewport()
+    grid::popViewport()
+  }
   out_png
 }
 
@@ -1584,12 +1762,22 @@ write_id_group_maps <- function(adj_full,
   bullets <- c(
     sprintf("• PU %s (Grup %s) berlokasi di %s dengan pasangan fungsi %s.",
             get_chr("id_pu"), get_chr("id_group"), adm_txt, fungsi_val),
-    sprintf("• Status penafisan: %s (RTRW %s, RZWP3K %s).", status_pen, r_locked, z_locked),
-    sprintf("• Rekomendasi sistem: %s -> Alternatif RTRW: %s | RZWP3K: %s (SERASI %s -> %s; PADAN %s -> %s).",
-            rec_sys, r_new, z_new, ser_old, ser_new, pad_old, pad_new),
-    sprintf("• Keputusan akhir: RTRW [%s -> %s] | RZWP3K [%s -> %s].",
-            r_old, dec_r, z_old, dec_z)
+    sprintf("• Status penafisan: %s (RTRW %s, RZWP3K %s).", status_pen, r_locked, z_locked)
   )
+  if (!identical(rec_sys, "-")) {
+    bullets <- c(
+      bullets,
+      sprintf("• Rekomendasi sistem: %s -> Alternatif RTRW: %s | RZWP3K: %s (SERASI %s -> %s; PADAN %s -> %s).",
+              rec_sys, r_new, z_new, ser_old, ser_new, pad_old, pad_new)
+    )
+  }
+  if (!identical(get_chr("user_decision_rtrw", ""), "") || !identical(get_chr("user_decision_rzwp3k", ""), "")) {
+    bullets <- c(
+      bullets,
+      sprintf("• Keputusan akhir: RTRW [%s -> %s] | RZWP3K [%s -> %s].",
+              r_old, dec_r, z_old, dec_z)
+    )
+  }
   list(
     status_txt        = status_txt,
     keputusan_bullets = paste(bullets, collapse = "\n"),
@@ -1638,6 +1826,9 @@ export_id_pu_summary_excel <- function(pairs_df,
                                        target_id_pu = NULL,
                                        target_id_group = NULL,
                                        out_dir,
+                                       map_out_dir = NULL,
+                                       padu_layers = list(),
+                                       insert_maps = FALSE,
                                        dpi = 150,
                                        verbose = TRUE) {
   if (!requireNamespace("openxlsx", quietly = TRUE)) {
@@ -1660,36 +1851,16 @@ export_id_pu_summary_excel <- function(pairs_df,
   }
 
   if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-  tmp_img_dir <- tempfile("pu_maps_")
-  dir.create(tmp_img_dir, recursive = TRUE, showWarnings = FALSE)
-  on.exit(unlink(tmp_img_dir, recursive = TRUE, force = TRUE), add = TRUE)
+  if (is.null(map_out_dir)) map_out_dir <- file.path(out_dir, "maps")
+  if (!dir.exists(map_out_dir)) dir.create(map_out_dir, recursive = TRUE, showWarnings = FALSE)
 
-  # Ensure consistent CRS across layers (only metadata bbox read, no full-map rendering)
+  # Ensure consistent CRS and build write_id_group_maps()-style inset silhouette once
   feats_sf <- ml_obj$features
-  target_crs <- if (!is.null(rtrw_orig)) sf::st_crs(rtrw_orig) else sf::st_crs(feats_sf)
+  target_crs <- if (!is.null(feats_sf)) sf::st_crs(feats_sf) else sf::st_crs(rtrw_orig)
   if (!is.null(feats_sf) && sf::st_crs(feats_sf) != target_crs) feats_sf <- sf::st_transform(feats_sf, target_crs)
 
-  bb_r0 <- if (!is.null(rtrw_orig)) sf::st_bbox(rtrw_orig) else sf::st_bbox(feats_sf)
-  bb_z0 <- if (!is.null(rzwp3k_orig)) {
-    if (sf::st_crs(rzwp3k_orig) != target_crs) sf::st_bbox(sf::st_transform(sf::st_as_sfc(sf::st_bbox(rzwp3k_orig)), target_crs))
-    else sf::st_bbox(rzwp3k_orig)
-  } else bb_r0
-  full_bb <- c(
-    xmin = min(bb_r0[["xmin"]], bb_z0[["xmin"]], na.rm = TRUE),
-    ymin = min(bb_r0[["ymin"]], bb_z0[["ymin"]], na.rm = TRUE),
-    xmax = max(bb_r0[["xmax"]], bb_z0[["xmax"]], na.rm = TRUE),
-    ymax = max(bb_r0[["ymax"]], bb_z0[["ymax"]], na.rm = TRUE)
-  )
-
-  # Pre-fetch inset basemap once
-  pad_x0 <- max(1, (full_bb[["xmax"]] - full_bb[["xmin"]]) * 0.04)
-  pad_y0 <- max(1, (full_bb[["ymax"]] - full_bb[["ymin"]]) * 0.04)
-  inset_bm_layer <- .fetch_basemap_layer(
-    c(full_bb[["xmin"]] - pad_x0, full_bb[["xmax"]] + pad_x0),
-    c(full_bb[["ymin"]] - pad_y0, full_bb[["ymax"]] + pad_y0),
-    target_crs,
-    max_zoom = 9L
-  )
+  feats_inset <- suppressWarnings(sf::st_simplify(feats_sf[, "source"], dTolerance = 500, preserveTopology = TRUE))
+  full_bb <- sf::st_bbox(feats_inset)
 
   # Styles
   st_navy <- openxlsx::createStyle(
@@ -1713,9 +1884,9 @@ export_id_pu_summary_excel <- function(pairs_df,
     textDecoration = "bold", border = "TopBottomLeftRight", borderColour = "#94A3B8", wrapText = TRUE
   )
 
-  fmt_num <- function(x, digits = 2) {
+  fmt_num <- function(x, digits = 2, empty_val = "-") {
     val <- suppressWarnings(as.numeric(x))
-    if (length(val) == 0L || is.na(val) || !is.finite(val)) "-" else sprintf(paste0("%.", digits, "f"), val)
+    if (length(val) == 0L || is.na(val) || !is.finite(val)) empty_val else sprintf(paste0("%.", digits, "f"), val)
   }
   get_col <- function(df, col, default = "-") {
     if (col %in% names(df) && !is.na(df[[col]][1]) && nzchar(as.character(df[[col]][1]))) {
@@ -1784,29 +1955,31 @@ export_id_pu_summary_excel <- function(pairs_df,
     focus_pt <- suppressWarnings(sf::st_centroid(sf::st_union(zoom_ref)))
     focus_pt <- sf::st_sf(geometry = focus_pt)
 
-    # Render 5 PNGs (id_pu polygons only + extent inset)
+    # Render 4 standalone PNGs to map_out_dir:
+    # 1) Zoomed RTRW Awal, 2) Zoomed RZWP3K Awal, 3) write_id_group_maps()-style Inset, 4) 2x3 PADU Collage
     if (is.null(focus_r) || nrow(focus_r) == 0L) focus_r <- zoom_ref
     if (is.null(focus_z) || nrow(focus_z) == 0L) focus_z <- zoom_ref
 
-    img_r_awal <- file.path(tmp_img_dir, sprintf("pu_%s_rtrw_awal.png", pu_id))
-    img_z_awal <- file.path(tmp_img_dir, sprintf("pu_%s_rzwp3k_awal.png", pu_id))
-    img_r_rec  <- file.path(tmp_img_dir, sprintf("pu_%s_rtrw_rec.png", pu_id))
-    img_z_rec  <- file.path(tmp_img_dir, sprintf("pu_%s_rzwp3k_rec.png", pu_id))
-    img_inset  <- file.path(tmp_img_dir, sprintf("pu_%s_inset.png", pu_id))
-
-    dec_r_chk <- get_col(row_df, "user_decision_rtrw", get_col(row_df, "RTRW_new", get_col(row_df, "RTRW")))
-    dec_z_chk <- get_col(row_df, "user_decision_rzwp3k", get_col(row_df, "RZWP3K_new", get_col(row_df, "RZWP3K")))
-    col_r_rec <- if (identical(dec_r_chk, get_col(row_df, "RTRW"))) "#F59E0B" else "#10B981"
-    col_z_rec <- if (identical(dec_z_chk, get_col(row_df, "RZWP3K"))) "#0EA5E9" else "#10B981"
+    img_r_awal  <- file.path(map_out_dir, sprintf("id_pu_%s_rtrw_awal.png", pu_id))
+    img_z_awal  <- file.path(map_out_dir, sprintf("id_pu_%s_rzwp3k_awal.png", pu_id))
+    img_inset   <- file.path(map_out_dir, sprintf("id_pu_%s_inset.png", pu_id))
+    img_collage <- file.path(map_out_dir, sprintf("id_pu_%s_padu_collage.png", pu_id))
 
     zoom_bm_layer <- .fetch_basemap_layer(xr, yr, target_crs, max_zoom = 16L)
 
     .render_pu_only_map(focus_r, "#F59E0B", xr, yr, hl_box, img_r_awal, bm_layer = zoom_bm_layer, dpi = dpi)
     .render_pu_only_map(focus_z, "#0EA5E9", xr, yr, hl_box, img_z_awal, bm_layer = zoom_bm_layer, dpi = dpi)
-    .render_pu_only_map(focus_r, col_r_rec, xr, yr, hl_box, img_r_rec,  bm_layer = zoom_bm_layer, dpi = dpi)
-    .render_pu_only_map(focus_z, col_z_rec, xr, yr, hl_box, img_z_rec,  bm_layer = zoom_bm_layer, dpi = dpi)
-    .render_id_pu_inset_map(bb_r0, bb_z0, full_bb, hl_inset_box, focus_pt, img_inset,
-                            inset_bm_layer = inset_bm_layer, crs = target_crs, dpi = dpi)
+    .render_id_pu_inset_map(feats_inset, full_bb, hl_inset_box, img_inset, dpi = dpi)
+
+    padu_scores <- list(
+      ke  = fmt_num(row_df$idx_padu_ke[1], 2),
+      hs  = fmt_num(row_df$idx_padu_hs[1], 2),
+      kh  = fmt_num(row_df$idx_padu_kh[1], 2),
+      rtp = fmt_num(if ("idx_padu_rtp" %in% names(row_df)) row_df$idx_padu_rtp[1] else row_df$idx_padu_rtm[1], 2),
+      se  = fmt_num(if ("idx_padu_se"  %in% names(row_df)) row_df$idx_padu_se[1]  else row_df$idx_padu_aks[1], 2),
+      ki  = fmt_num(if ("idx_padu_ki"  %in% names(row_df)) row_df$idx_padu_ki[1]  else row_df$idx_padu_kb[1], 2)
+    )
+    .render_padu_collage(padu_layers, zoom_ref, xr, yr, padu_scores, pu_id, img_collage, dpi = dpi)
 
     narr <- .build_id_pu_narrative(row_df)
 
@@ -1820,8 +1993,10 @@ export_id_pu_summary_excel <- function(pairs_df,
     openxlsx::addStyle(wb, sh_nm, st_navy, rows = 1, cols = 1:2, gridExpand = TRUE)
 
     openxlsx::addStyle(wb, sh_nm, st_val, rows = 2, cols = 1:2, gridExpand = TRUE)
-    openxlsx::insertImage(wb, sh_nm, img_r_awal, startRow = 2, startCol = 1, width = 2.95, height = 2.45, units = "in")
-    openxlsx::insertImage(wb, sh_nm, img_z_awal, startRow = 2, startCol = 2, width = 2.95, height = 2.45, units = "in")
+    if (isTRUE(insert_maps)) {
+      openxlsx::insertImage(wb, sh_nm, img_r_awal, startRow = 2, startCol = 1, width = 2.95, height = 2.45, units = "in")
+      openxlsx::insertImage(wb, sh_nm, img_z_awal, startRow = 2, startCol = 2, width = 2.95, height = 2.45, units = "in")
+    }
 
     openxlsx::writeData(wb, sh_nm, get_col(row_df, "RTRW"),   startCol = 1, startRow = 3)
     openxlsx::writeData(wb, sh_nm, get_col(row_df, "RZWP3K"), startCol = 2, startRow = 3)
@@ -1852,12 +2027,12 @@ export_id_pu_summary_excel <- function(pairs_df,
     openxlsx::addStyle(wb, sh_nm, st_orange, rows = 9, cols = 1:2, gridExpand = TRUE)
 
     padu_txt <- paste(
-      sprintf("PADU KE  : %s", fmt_num(row_df$idx_padu_ke[1], 2)),
-      sprintf("PADU HS  : %s", fmt_num(row_df$idx_padu_hs[1], 2)),
-      sprintf("PADU KH  : %s", fmt_num(row_df$idx_padu_kh[1], 2)),
-      sprintf("PADU RTm : %s", fmt_num(row_df$idx_padu_rtm[1], 2)),
-      sprintf("PADU AKS : %s", fmt_num(row_df$idx_padu_aks[1], 2)),
-      sprintf("PADU KB  : %s", fmt_num(row_df$idx_padu_kb[1], 2)),
+      sprintf("PADU-KE  : %s", padu_scores$ke),
+      sprintf("PADU-HS  : %s", padu_scores$hs),
+      sprintf("PADU-KH  : %s", padu_scores$kh),
+      sprintf("PADU-RTm : %s", padu_scores$rtp),
+      sprintf("PADU-AKS : %s", padu_scores$se),
+      sprintf("PADU-KB  : %s", padu_scores$ki),
       sprintf("PADU Komposit: %s", fmt_num(row_df$idx_padu_final[1], 2)),
       sep = "\n"
     )
@@ -1882,11 +2057,11 @@ export_id_pu_summary_excel <- function(pairs_df,
     openxlsx::addStyle(wb, sh_nm, st_orange, rows = 1, cols = 4:6, gridExpand = TRUE)
 
     right_alt <- list(
-      c("Rekomendasi Sistem", get_col(row_df, "recommendation")),
-      c("Alternatif RTRW", get_col(row_df, "RTRW_new", get_col(row_df, "RTRW"))),
-      c("Alternatif RZWP3K", get_col(row_df, "RZWP3K_new", get_col(row_df, "RZWP3K"))),
-      c("Indeks SERASI alternatif", fmt_num(row_df$idx_serasi_new[1], 2)),
-      c("Indeks PADAN alternatif", fmt_num(row_df$idx_padan_new[1], 2))
+      c("Rekomendasi Sistem", get_col(row_df, "recommendation", "")),
+      c("Alternatif RTRW", get_col(row_df, "RTRW_new", "")),
+      c("Alternatif RZWP3K", get_col(row_df, "RZWP3K_new", "")),
+      c("Indeks SERASI alternatif", fmt_num(row_df$idx_serasi_new[1], 2, empty_val = "")),
+      c("Indeks PADAN alternatif", fmt_num(row_df$idx_padan_new[1], 2, empty_val = ""))
     )
     for (k in seq_along(right_alt)) {
       r <- 1L + k
@@ -1901,10 +2076,11 @@ export_id_pu_summary_excel <- function(pairs_df,
     openxlsx::mergeCells(wb, sh_nm, cols = 4:6, rows = 7)
     openxlsx::addStyle(wb, sh_nm, st_orange, rows = 7, cols = 4:6, gridExpand = TRUE)
 
-    dec_r <- get_col(row_df, "user_decision_rtrw", get_col(row_df, "RTRW_new", get_col(row_df, "RTRW")))
-    dec_z <- get_col(row_df, "user_decision_rzwp3k", get_col(row_df, "RZWP3K_new", get_col(row_df, "RZWP3K")))
+    dec_r <- get_col(row_df, "user_decision_rtrw", "")
+    dec_z <- get_col(row_df, "user_decision_rzwp3k", "")
+    dec_txt <- if (nzchar(dec_r) || nzchar(dec_z)) paste0("RTRW: ", dec_r, " | RZWP3K: ", dec_z) else ""
     openxlsx::writeData(wb, sh_nm, "Keputusan", startCol = 4, startRow = 8)
-    openxlsx::writeData(wb, sh_nm, paste0("RTRW: ", dec_r, " | RZWP3K: ", dec_z), startCol = 5, startRow = 8)
+    openxlsx::writeData(wb, sh_nm, dec_txt, startCol = 5, startRow = 8)
     openxlsx::mergeCells(wb, sh_nm, cols = 5:6, rows = 8)
     openxlsx::addStyle(wb, sh_nm, st_label, rows = 8, cols = 4)
     openxlsx::addStyle(wb, sh_nm, st_val,   rows = 8, cols = 5:6, gridExpand = TRUE)
@@ -1921,9 +2097,9 @@ export_id_pu_summary_excel <- function(pairs_df,
     openxlsx::addStyle(wb, sh_nm, st_navy, rows = 10, cols = 4:6, gridExpand = TRUE)
 
     openxlsx::addStyle(wb, sh_nm, st_val, rows = 11, cols = 4:6, gridExpand = TRUE)
-    openxlsx::insertImage(wb, sh_nm, img_r_rec, startRow = 11, startCol = 4, width = 2.65, height = 2.40, units = "in")
-    openxlsx::insertImage(wb, sh_nm, img_z_rec, startRow = 11, startCol = 5, width = 2.65, height = 2.40, units = "in")
-    openxlsx::insertImage(wb, sh_nm, img_inset, startRow = 11, startCol = 6, width = 2.65, height = 2.40, units = "in")
+    if (isTRUE(insert_maps)) {
+      openxlsx::insertImage(wb, sh_nm, img_inset, startRow = 11, startCol = 6, width = 2.65, height = 2.40, units = "in")
+    }
 
     openxlsx::writeData(wb, sh_nm, dec_r, startCol = 4, startRow = 12)
     openxlsx::writeData(wb, sh_nm, dec_z, startCol = 5, startRow = 12)
@@ -1935,7 +2111,10 @@ export_id_pu_summary_excel <- function(pairs_df,
     out_paths[i] <- xlsx_path
   }
 
-  if (isTRUE(verbose)) message(sprintf("[export_id_pu_summary_excel] %d file Excel tersimpan di: %s", length(out_paths), out_dir))
+  if (isTRUE(verbose)) {
+    message(sprintf("[export_id_pu_summary_excel] %d file Excel di %s | PNG peta di %s",
+                    length(out_paths), out_dir, map_out_dir))
+  }
   invisible(out_paths)
 }
 
@@ -1977,9 +2156,9 @@ export_id_pu_summary_csv <- function(pairs_df,
 
   if (!dir.exists(out_dir)) dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
-  fmt_num <- function(x, digits = 2) {
+  fmt_num <- function(x, digits = 2, empty_val = "-") {
     val <- suppressWarnings(as.numeric(x))
-    if (length(val) == 0L || is.na(val) || !is.finite(val)) "-" else sprintf(paste0("%.", digits, "f"), val)
+    if (length(val) == 0L || is.na(val) || !is.finite(val)) empty_val else sprintf(paste0("%.", digits, "f"), val)
   }
   get_col <- function(df, col, default = "-") {
     if (col %in% names(df) && !is.na(df[[col]][1]) && nzchar(as.character(df[[col]][1]))) {
