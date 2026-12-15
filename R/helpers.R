@@ -124,6 +124,7 @@ load_and_validate_shapefile <- function(shp_path) {
   }
   
   sf_object <- sf::st_zm(sf_object, drop = TRUE, what = "ZM")
+  had_polygons <- any(as.character(sf::st_geometry_type(sf_object)) %in% c("POLYGON", "MULTIPOLYGON"))
   
   if (nrow(sf_object) <= 5000) {
     invalid_geom <- !sf::st_is_valid(sf_object)
@@ -136,6 +137,21 @@ load_and_validate_shapefile <- function(shp_path) {
     }
   } else {
     message("   Dataset besar (", nrow(sf_object), " fitur). Validasi topologi penuh ditunda ke tahap analisis.")
+  }
+
+  # Ensure polygon layers do not remain mixed GEOMETRY / GEOMETRYCOLLECTION after st_make_valid()
+  if (had_polygons) {
+    gtypes <- as.character(sf::st_geometry_type(sf_object))
+    if (any(gtypes %in% c("GEOMETRYCOLLECTION", "GEOMETRY"))) {
+      sf_object <- suppressWarnings(sf::st_collection_extract(sf_object, "POLYGON"))
+      sf_object <- sf_object[!sf::st_is_empty(sf_object), ]
+      gtypes <- as.character(sf::st_geometry_type(sf_object))
+    }
+    if (length(gtypes) > 0 &&
+        all(gtypes %in% c("POLYGON", "MULTIPOLYGON")) &&
+        as.character(sf::st_geometry_type(sf_object, by_geometry = FALSE)) == "GEOMETRY") {
+      sf_object <- sf::st_cast(sf_object, "MULTIPOLYGON")
+    }
   }
   
   # Check CRS
