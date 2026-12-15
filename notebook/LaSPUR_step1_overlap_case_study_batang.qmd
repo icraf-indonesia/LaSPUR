@@ -1,0 +1,819 @@
+---
+title: "LaSPUR Step 1: Implementasi Studi Kasus Tumpang Tindih (Overlap) Kabupaten Batang"
+author: "Landscape Alliance Indonesia"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    theme: cosmo
+    code-fold: show
+    code-line-numbers: true
+editor: visual
+---
+
+# LaSPUR: Land and Sea Planning Unit Reconcilliation
+
+## Pendekatan Single-Layer untuk Kasus Tumpang Tindih (*Overlap*)
+
+Notebook ini mengimplementasikan alur kerja *end-to-end* kasus tumpang tindih untuk studi kasus **Kabupaten Batang** (`Case Study/Batang`) menggunakan data SERASI `Step 1 - Tumpang Tindih` serta layer PADU Kabupaten Batang.
+
+# Step 1: Muat libraries, functions, & data
+
+```{r setup-libraries}
+#| eval: false
+#| message: false
+#| warning: false
+
+# Load functions and libraries
+proj_root <- if (file.exists("R/functions.R")) "." else ".."
+source(file.path(proj_root, "R/functions.R"))
+source(file.path(proj_root, "R/helpers.R"))
+source(file.path(proj_root, "R/visualisation.R"))
+
+library(sf)
+library(terra)
+library(dplyr)
+library(tibble)
+library(purrr)
+library(furrr)
+library(future)
+library(openxlsx)
+library(ggplot2)
+
+sf::sf_use_s2(FALSE)
+options(future.globals.maxSize = 16 * 1024^3)
+```
+
+```{r assign-data-paths}
+#| eval: false
+
+data_dir   <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Case Study/Batang"
+output_dir <- "D:/OneDrive - CIFOR-ICRAF/ICRAF/Project/Solusi/LaSPUR/Case Study/Batang/Hasil Step 1/"
+
+if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
+
+# SERASI Input 
+rtrw_path           <- file.path(data_dir, "01_SERASI/Step 1 - Tumpang Tindih/RTRW_Sebelum_Integrasi_Batang_utm_clip.shp")
+rzwp3k_path         <- file.path(data_dir, "01_SERASI/Step 1 - Tumpang Tindih/RZWP3K_Sub_Zona_Batang.shp")
+admin_path          <- file.path(data_dir, "00_Administrasi/Adm_Batang_utm_clip.shp")
+admin_col           <- "WADMKC"
+
+acuan_rtrw_path     <- file.path(data_dir, "01_SERASI/Step 1 - Tumpang Tindih/Tabel Acuan RTRW Belum Integrasi.xlsx")
+acuan_rzwp3k_path   <- file.path(data_dir, "01_SERASI/Step 1 - Tumpang Tindih/Tabel RZWP3K Batang.xlsx")
+matriks_serasi_path <- file.path(data_dir, "01_SERASI/Step 1 - Tumpang Tindih/Matriks Tumpang Tindih.xlsx")
+
+# PADUs Input
+# PADU-KE
+lulc_vect_path       <- file.path(data_dir, "02_PADU-KE/Penutup_Darat-Laut_Batang_2024_utm.shp")
+matriks_padu_ke_path <- file.path(data_dir, "02_PADU-KE/Matriks Padu (Kab.Batang).xlsx")
+lulc_id_col          <- "ID"
+lulc_class_col       <- "LULC"
+
+# PADU-HS
+river_vect_path       <- file.path(data_dir, "02_PADU-HS/Sungai_Batang_utm_clip.shp")
+tss_rast_path         <- file.path(data_dir, "02_PADU-HS/TSS_Batang_clip.tif")
+
+# PADU-KH 
+coral_vect_path      <- NULL
+seagrass_vect_path   <- NULL
+mangrove_vect_path   <- file.path(data_dir, "02_PADU-KH/Hutan_Mangrove_Sekunder_Batang.shp")
+
+# PADU-RTm 
+industry_euc_dist_path  <- file.path(data_dir, "02_PADU-RTK/Jarak_ke_pabrik.tif")
+pelayaran_euc_dist_path <- NULL
+popdens_map_path        <- file.path(data_dir, "02_PADU-RTK/pop_dens_batang_clip.tif")
+
+# PADU-AKS
+rs_euc_dist_path        <- file.path(data_dir, "02_PADU-AKS/Jarak_ke_rumah_sakit.tif")
+pelabuhan_vect_path     <- file.path(data_dir, "02_PADU-AKS/Titik_Pelabuhan_Batang_clip.shp")
+pasar_euc_dist_path     <- file.path(data_dir, "02_PADU-AKS/Jarak_ke_pasar.tif")
+jalan_euc_dist_path     <- file.path(data_dir, "02_PADU-AKS/Jarak_ke_jalan.tif")
+
+# PADU-KB
+disaster_risk_path   <- file.path(data_dir, "02_PADU-KB/Kaw_Rawan_Bencana_Batang_clip.shp")
+
+# Pembobotan PADU
+padu_idx_weight_path <- NULL
+
+# Economic NPV inputs
+npv_lulc_path                         <- NULL
+matriks_land_distribution_rtrw_path   <- NULL
+matriks_land_distribution_rzwp3k_path <- NULL
+```
+
+```{r configure-parameters}
+#| eval: false
+
+# Compute & Parallel
+use_parallel <- TRUE  # TRUE/FALSE: jalankan proses berat secara paralel
+n_workers    <- 3     # Integer >= 1: jumlah worker CPU
+
+# SERASI Overlap Filtering (skala kabupaten: set 0 untuk mempertahankan seluruh poligon overlap)
+threshold_ha  <- 0  # Angka >= 0 (ha): batas luas minimum poligon overlap yang dipertahankan
+min_sliver_ha <- 0  # Angka >= 0 (ha): batas luas minimum sliver sebelum pelabelan administrasi
+
+# PADU Parameters
+buffer_radius_hs   <- 5000        # Angka > 0 (meter): radius penyangga sungai untuk PADU-HS
+tss_good_threshold <- 20          # Angka > 0 (mg/L): ambang batas TSS baik untuk PADU-HS
+se_max_dist        <- 5000        # Angka > 0 (meter): jarak maksimum aksesibilitas fasilitas pada PADU-AKS
+ki_value_col       <- "Kerawanan" # Nama kolom indeks/kelas kerawanan bencana pada shapefile PADU-KB
+ke_normalize       <- TRUE        # TRUE/FALSE: normalisasi skor PADU-KE ke rentang [0, 1]
+
+# PADAN, Penyusunan Alternatif & Rekonsiliasi
+alpha            <- 0.5  # Angka [0, 1]: bobot idx_serasi pada idx_padan (1 - alpha = bobot idx_padu_final)
+threshold_serasi <- 0.5  # Angka [0, 1]: ambang batas idx_serasi untuk rekomendasi "Koordinasi"
+threshold_padu   <- 0.5  # Angka [0, 1]: ambang batas idx_padu_final untuk rekomendasi "Ubah RZWP3K" vs "Ubah RTRW"
+n_alt            <- 5L   # Integer >= 1: jumlah opsi zona alternatif teratas per id_pu di dropdown Excel
+```
+
+# Step 2: Identifikasi Tumpang Tindih & Analisis SERASI
+
+```{r run-serasi-overlap}
+#| eval: false
+
+.timing_state$rows <- list()
+
+run_timed_step("SERASI - Load Data", {
+  rtrw_vect        <- load_and_validate_shapefile(rtrw_path)
+  rzwp3k_vect      <- load_and_validate_shapefile(rzwp3k_path)
+  admin_vect       <- load_and_validate_shapefile(admin_path)
+  rtrw_prioritas   <- load_and_validate_table(acuan_rtrw_path)
+  rzwp3k_prioritas <- load_and_validate_table(acuan_rzwp3k_path)
+  matriks_serasi   <- load_validate_matrix_table(matriks_serasi_path, title = "serasi")
+})
+
+# Identify overlaps
+union_sf <- run_timed_step("SERASI - identify_overlaps", {
+  identify_overlaps(rtrw_vect, rzwp3k_vect)
+})
+
+# Filter overlaps & attach administrative boundaries
+filtered_union_sf <- run_timed_step("SERASI - filter_overlaps", {
+  res <- filter_overlaps(
+    sf_obj        = union_sf,
+    threshold_ha  = threshold_ha,
+    min_sliver_ha = min_sliver_ha,
+    admin_sf      = admin_vect,
+    admin_col     = admin_col
+  )
+  cat(sprintf("Overlap teridentifikasi: %d -> Setelah filter_overlaps: %d poligon\n",
+              nrow(union_sf), nrow(res)))
+  if (nrow(res) == 0L) {
+    stop(sprintf(
+      "Tidak ada poligon overlap tersisa setelah filter_overlaps() (threshold_ha = %.2f ha, min_sliver_ha = %.2f ha).",
+      threshold_ha, min_sliver_ha
+    ))
+  }
+  res
+})
+
+# Validate zone classes & merge SERASI + area function
+idx_serasi_map <- run_timed_step("SERASI - Validasi Kelas & Hitung Skor SERASI", {
+  valid_class <- validate_zone_class(filtered_union_sf, rtrw_prioritas, rzwp3k_prioritas)
+  if (length(valid_class$mismatch_col3) > 0 || length(valid_class$mismatch_col4) > 0) {
+    stop(sprintf(
+      "Terdapat ketidakcocokan nama kelas zona. RTRW mismatch: [%s] | RZWP3K mismatch: [%s]",
+      paste(valid_class$mismatch_col3, collapse = ", "),
+      paste(valid_class$mismatch_col4, collapse = ", ")
+    ))
+  }
+
+  s_map <- merge_attributes_to_map(filtered_union_sf, matriks_serasi)
+  s_map <- assign_area_function(s_map, rtrw_prioritas, rzwp3k_prioritas)
+  s_map
+})
+
+# Export SERASI overlap result
+serasi_gpkg <- file.path(output_dir, "idx_serasi_overlap.gpkg")
+serasi_xlsx <- file.path(output_dir, "idx_serasi_overlap.xlsx")
+
+run_timed_step("SERASI - Export GPKG & XLSX", {
+  sf::st_write(idx_serasi_map, serasi_gpkg, delete_dsn = TRUE, quiet = TRUE)
+  openxlsx::write.xlsx(sf::st_drop_geometry(idx_serasi_map), serasi_xlsx)
+})
+
+save_timing_log(output_dir, "processing_time_log.txt")
+```
+
+# Step 3: Ringkasan Kasus Tumpang Tindih & Peta Ikhtisar
+
+```{r diagnostics-and-viz}
+#| eval: false
+#| fig-width: 10
+#| fig-height: 7
+
+if (!exists("idx_serasi_map")) {
+  idx_serasi_map <- sf::st_read(serasi_gpkg, quiet = TRUE)
+}
+
+serasi_df <- sf::st_drop_geometry(idx_serasi_map) %>%
+  dplyr::mutate(
+    area_ha = if ("area_ha" %in% names(.)) {
+      as.numeric(area_ha)
+    } else if (isTRUE(sf::st_is_longlat(idx_serasi_map))) {
+      as.numeric(sf::st_area(sf::st_transform(idx_serasi_map, 3857))) / 10000
+    } else {
+      as.numeric(sf::st_area(idx_serasi_map)) / 10000
+    }
+  )
+
+cat(sprintf("Total unit overlap (id_pu) : %d poligon\n", nrow(serasi_df)))
+cat(sprintf("Total luas overlap         : %.2f ha\n", sum(serasi_df$area_ha, na.rm = TRUE)))
+
+summary_by_serasi <- serasi_df %>%
+  dplyr::group_by(idx_serasi) %>%
+  dplyr::summarise(
+    n_pu          = dplyr::n(),
+    total_area_ha = sum(area_ha, na.rm = TRUE),
+    .groups       = "drop"
+  ) %>%
+  dplyr::arrange(idx_serasi)
+
+summary_by_fungsi <- serasi_df %>%
+  dplyr::group_by(fungsi) %>%
+  dplyr::summarise(
+    n_pu          = dplyr::n(),
+    total_area_ha = sum(area_ha, na.rm = TRUE),
+    .groups       = "drop"
+  ) %>%
+  dplyr::arrange(dplyr::desc(total_area_ha))
+
+admin_summary_col <- if ("admin" %in% names(serasi_df)) "admin" else if (admin_col %in% names(serasi_df)) admin_col else NULL
+summary_by_admin <- if (!is.null(admin_summary_col)) {
+  serasi_df %>%
+    dplyr::group_by(.data[[admin_summary_col]]) %>%
+    dplyr::summarise(
+      n_pu          = dplyr::n(),
+      total_area_ha = sum(area_ha, na.rm = TRUE),
+      .groups       = "drop"
+    ) %>%
+    dplyr::arrange(dplyr::desc(total_area_ha))
+} else {
+  tibble::tibble()
+}
+
+print(summary_by_serasi)
+print(summary_by_fungsi)
+if (nrow(summary_by_admin) > 0) print(head(summary_by_admin, 15))
+
+# Export multi-sheet summary workbook
+summary_xlsx <- file.path(output_dir, "idx_serasi_summary.xlsx")
+wb_sum <- openxlsx::createWorkbook()
+openxlsx::addWorksheet(wb_sum, "By_SERASI")
+openxlsx::writeData(wb_sum, "By_SERASI", summary_by_serasi)
+openxlsx::addWorksheet(wb_sum, "By_Fungsi")
+openxlsx::writeData(wb_sum, "By_Fungsi", summary_by_fungsi)
+if (nrow(summary_by_admin) > 0) {
+  openxlsx::addWorksheet(wb_sum, "By_Admin")
+  openxlsx::writeData(wb_sum, "By_Admin", summary_by_admin)
+}
+openxlsx::addWorksheet(wb_sum, "All_Pairs")
+openxlsx::writeData(wb_sum, "All_Pairs", serasi_df)
+openxlsx::saveWorkbook(wb_sum, summary_xlsx, overwrite = TRUE)
+cat("Summary tables tersimpan di:", summary_xlsx, "\n")
+
+# Static overview map
+if (!exists("admin_vect")) admin_vect <- load_and_validate_shapefile(admin_path)
+
+target_plot_crs <- sf::st_crs(3857)
+admin_plot   <- sf::st_transform(admin_vect, target_plot_crs)
+overlap_pts  <- idx_serasi_map %>%
+  dplyr::mutate(
+    area_ha = if ("area_ha" %in% names(.)) {
+      as.numeric(area_ha)
+    } else if (isTRUE(sf::st_is_longlat(.))) {
+      as.numeric(sf::st_area(sf::st_transform(., 3857))) / 10000
+    } else {
+      as.numeric(sf::st_area(.)) / 10000
+    }
+  ) %>%
+  sf::st_point_on_surface() %>%
+  sf::st_transform(target_plot_crs) %>%
+  dplyr::arrange(area_ha)
+
+bb_plot <- sf::st_bbox(admin_plot)
+x_pad <- (bb_plot[["xmax"]] - bb_plot[["xmin"]]) * 0.08
+y_pad <- (bb_plot[["ymax"]] - bb_plot[["ymin"]]) * 0.08
+xr <- c(bb_plot[["xmin"]] - x_pad, bb_plot[["xmax"]] + x_pad)
+yr <- c(bb_plot[["ymin"]] - y_pad, bb_plot[["ymax"]] + y_pad)
+
+basemap_layer <- if (exists(".fetch_basemap_layer")) {
+  .fetch_basemap_layer(xr, yr, target_plot_crs, max_zoom = 11L)
+} else NULL
+
+overview_plot <- ggplot2::ggplot() +
+  {if (!is.null(basemap_layer)) basemap_layer} +
+  ggplot2::geom_sf(data = admin_plot, fill = if (is.null(basemap_layer)) "grey95" else NA,
+                   color = "grey55", linewidth = 0.25) +
+  ggplot2::geom_sf(
+    data   = overlap_pts,
+    ggplot2::aes(size = area_ha, fill = idx_serasi),
+    shape  = 21,
+    color  = "grey15",
+    stroke = 0.5,
+    alpha  = 0.88
+  ) +
+  ggplot2::scale_size_area(
+    max_size = 12,
+    name     = "Luas Overlap (ha)"
+  ) +
+  ggplot2::scale_fill_viridis_c(
+    option = "plasma",
+    limits = c(0, 1),
+    name   = "Indeks SERASI"
+  ) +
+  ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+  ggplot2::labs(
+    title    = "Peta Ikhtisar Area Tumpang Tindih (Overlap) Kabupaten Batang",
+    subtitle = sprintf("n = %d unit overlap (luas >= %.2f ha); ukuran titik = luas, warna = Indeks SERASI",
+                       nrow(overlap_pts), threshold_ha)
+  ) +
+  ggplot2::theme_minimal() +
+  ggplot2::theme(
+    panel.grid.major = ggplot2::element_line(color = "grey80", linewidth = 0.25),
+    legend.position  = "right"
+  )
+
+if (requireNamespace("ggspatial", quietly = TRUE)) {
+  overview_plot <- overview_plot +
+    ggspatial::annotation_scale(location = "br", width_hint = 0.25) +
+    ggspatial::annotation_north_arrow(
+      location = "tr", which_north = "true",
+      style = ggspatial::north_arrow_fancy_orienteering()
+    )
+}
+
+overview_png <- file.path(output_dir, "overlap_serasi_overview.png")
+ggplot2::ggsave(overview_png, overview_plot, width = 10, height = 7, dpi = 150)
+overview_plot
+
+# Export per-id_pu zoomed maps
+if (!exists("rtrw_vect"))   rtrw_vect   <- load_and_validate_shapefile(rtrw_path)
+if (!exists("rzwp3k_vect")) rzwp3k_vect <- load_and_validate_shapefile(rzwp3k_path)
+
+rtrw_3857    <- sf::st_transform(rtrw_vect, target_plot_crs)
+rzwp3k_3857  <- sf::st_transform(rzwp3k_vect, target_plot_crs)
+overlap_3857 <- sf::st_transform(idx_serasi_map, target_plot_crs)
+if (!"area_ha" %in% names(overlap_3857)) {
+  overlap_3857$area_ha <- serasi_df$area_ha
+}
+
+pu_maps_dir <- file.path(output_dir, "overlap_pu_maps")
+if (!dir.exists(pu_maps_dir)) dir.create(pu_maps_dir, recursive = TRUE)
+
+pu_map_files <- character(nrow(overlap_3857))
+for (i in seq_len(nrow(overlap_3857))) {
+  ov_i   <- overlap_3857[i, , drop = FALSE]
+  pid    <- ov_i$id_pu[1]
+  r_id   <- ov_i$id_rtrw[1]
+  z_id   <- ov_i$id_rzwp3k[1]
+  r_poly <- rtrw_3857[r_id, , drop = FALSE]
+  z_poly <- rzwp3k_3857[z_id, , drop = FALSE]
+
+  ov_bb  <- sf::st_bbox(ov_i)
+  span_m <- max(ov_bb[["xmax"]] - ov_bb[["xmin"]], ov_bb[["ymax"]] - ov_bb[["ymin"]], 200)
+  pad_m  <- max(500, span_m * 1.5)
+  xr_i   <- c(ov_bb[["xmin"]] - pad_m, ov_bb[["xmax"]] + pad_m)
+  yr_i   <- c(ov_bb[["ymin"]] - pad_m, ov_bb[["ymax"]] + pad_m)
+
+  bm_i <- if (exists(".fetch_basemap_layer")) {
+    .fetch_basemap_layer(xr_i, yr_i, target_plot_crs, max_zoom = 15L)
+  } else NULL
+
+  layer_df <- dplyr::bind_rows(
+    sf::st_sf(Layer = "RTRW (Induk)",     geometry = sf::st_geometry(r_poly)),
+    sf::st_sf(Layer = "RZWP3K (Induk)",   geometry = sf::st_geometry(z_poly)),
+    sf::st_sf(Layer = "Overlap (id_pu)",  geometry = sf::st_geometry(ov_i))
+  )
+  layer_df$Layer <- factor(layer_df$Layer, levels = c("RTRW (Induk)", "RZWP3K (Induk)", "Overlap (id_pu)"))
+
+  main_p <- ggplot2::ggplot() +
+    {if (!is.null(bm_i)) bm_i} +
+    ggplot2::geom_sf(
+      data = layer_df[layer_df$Layer == "RTRW (Induk)", ],
+      ggplot2::aes(fill = Layer, color = Layer), alpha = 0.28, linewidth = 0.5
+    ) +
+    ggplot2::geom_sf(
+      data = layer_df[layer_df$Layer == "RZWP3K (Induk)", ],
+      ggplot2::aes(fill = Layer, color = Layer), alpha = 0.28, linewidth = 0.5
+    ) +
+    ggplot2::geom_sf(
+      data = layer_df[layer_df$Layer == "Overlap (id_pu)", ],
+      ggplot2::aes(fill = Layer, color = Layer), alpha = 0.78, linewidth = 1.0
+    ) +
+    ggplot2::scale_fill_manual(
+      values = c("RTRW (Induk)" = "#1B9E77", "RZWP3K (Induk)" = "#386CB0", "Overlap (id_pu)" = "#FDE725"),
+      name   = "Layer"
+    ) +
+    ggplot2::scale_color_manual(
+      values = c("RTRW (Induk)" = "#0F6B4E", "RZWP3K (Induk)" = "#1F4478", "Overlap (id_pu)" = "#D92120"),
+      name   = "Layer"
+    ) +
+    ggplot2::coord_sf(xlim = xr_i, ylim = yr_i, expand = FALSE) +
+    ggplot2::labs(
+      title    = sprintf("Overlap id_pu = %s (Luas: %.2f ha | SERASI: %s | Fungsi: %s)",
+                         pid, ov_i$area_ha[1],
+                         ifelse(is.na(ov_i$idx_serasi[1]), "NA", sprintf("%.2f", ov_i$idx_serasi[1])),
+                         ov_i$fungsi[1]),
+      subtitle = sprintf("RTRW: %s  |  RZWP3K: %s", ov_i$RTRW[1], ov_i$RZWP3K[1])
+    ) +
+    ggplot2::theme_minimal() +
+    ggplot2::theme(legend.position = "bottom")
+
+  if (requireNamespace("ggspatial", quietly = TRUE)) {
+    main_p <- main_p +
+      ggspatial::annotation_scale(location = "bl", width_hint = 0.25) +
+      ggspatial::annotation_north_arrow(
+        location = "tl", which_north = "true",
+        style = ggspatial::north_arrow_fancy_orienteering()
+      )
+  }
+
+  # Inset map showing id_pu location 
+  ov_pt_i <- sf::st_point_on_surface(ov_i)
+  inset_p <- ggplot2::ggplot() +
+    ggplot2::geom_sf(data = admin_plot, fill = "grey92", color = "grey65", linewidth = 0.2) +
+    ggplot2::geom_sf(data = ov_pt_i, color = "#D92120", size = 2.5) +
+    ggplot2::coord_sf(xlim = xr, ylim = yr, expand = FALSE) +
+    ggplot2::theme_void() +
+    ggplot2::theme(panel.border = ggplot2::element_rect(color = "grey30", fill = NA, linewidth = 0.6),
+                   panel.background = ggplot2::element_rect(fill = "white"))
+
+  combined_p <- main_p +
+    ggplot2::annotation_custom(
+      grob = ggplot2::ggplotGrob(inset_p),
+      xmin = xr_i[2] - (xr_i[2] - xr_i[1]) * 0.30,
+      xmax = xr_i[2] - (xr_i[2] - xr_i[1]) * 0.02,
+      ymin = yr_i[1] + (yr_i[2] - yr_i[1]) * 0.02,
+      ymax = yr_i[1] + (yr_i[2] - yr_i[1]) * 0.30
+    )
+
+  out_png <- file.path(pu_maps_dir, sprintf("overlap_pu_%s.png", pid))
+  ggplot2::ggsave(out_png, combined_p, width = 9, height = 7, dpi = 150)
+  pu_map_files[i] <- out_png
+}
+cat(sprintf("Per-id_pu overlap maps (%d file) tersimpan di: %s\n", length(pu_map_files), pu_maps_dir))
+
+# Preview the largest overlap id_pu in the notebook
+top_pu_idx <- which.max(overlap_3857$area_ha)
+if (length(top_pu_idx) == 1L && file.exists(pu_map_files[top_pu_idx])) {
+  knitr::include_graphics(pu_map_files[top_pu_idx])
+}
+```
+
+# Step 4: Perhitungan indeks PADU & PADAN
+
+```{r run-padu-on-overlaps}
+#| eval: false
+
+if (!exists("idx_serasi_map")) {
+  idx_serasi_map <- sf::st_read(serasi_gpkg, quiet = TRUE)
+}
+eval_pu <- idx_serasi_map
+
+# Calculate PADU-KH 
+idx_padu_kh <- run_timed_step("PADU-KH", {
+  target_crs <- sf::st_crs(eval_pu)
+  load_hab_utm <- function(path) {
+    if (is.null(path) || !file.exists(path)) return(NULL)
+    v <- load_and_validate_shapefile(path)
+    if (sf::st_crs(v) != target_crs) {
+      v <- sf::st_transform(v, target_crs)
+    }
+    sf::st_sf(geometry = sf::st_geometry(v), crs = target_crs)
+  }
+  hab_list <- Filter(Negate(is.null), list(
+    load_hab_utm(coral_vect_path),
+    load_hab_utm(seagrass_vect_path),
+    load_hab_utm(mangrove_vect_path)
+  ))
+  if (length(hab_list) == 0L) {
+    message("PADU-KH dilewati: tidak ada layer habitat pesisir yang tersedia.")
+    return(NULL)
+  }
+  coastal_habitat <- dplyr::bind_rows(hab_list) %>%
+    sf::st_make_valid() %>%
+    sf::st_combine() %>%
+    sf::st_make_valid() %>%
+    sf::st_as_sf()
+
+  idx_padu_kh_map <- .run_with_parallel_fallback(
+    "PADU-KH",
+    function() calculate_overlay_pct(pu = eval_pu, overlay_area = coastal_habitat, title = "coastal_habitat", parallel = use_parallel, workers = n_workers),
+    function() calculate_overlay_pct(pu = eval_pu, overlay_area = coastal_habitat, title = "coastal_habitat", parallel = FALSE)
+  ) %>%
+    dplyr::mutate(idx_padu_kh = coastal_habitat_pct / 100)
+  tibble::as_tibble(sf::st_drop_geometry(idx_padu_kh_map)) %>%
+    dplyr::select(id_pu, idx_padu_kh)
+})
+
+# Calculate PADU-HS
+idx_padu_hs <- run_timed_step("PADU-HS", {
+  river_vect <- load_and_validate_shapefile(river_vect_path)
+  tss_rast   <- load_and_validate_raster(tss_rast_path)
+  padu_hs <- calculate_padu_hs(
+    idx_serasi_map     = eval_pu,
+    river_vect         = river_vect,
+    tss_rast           = tss_rast,
+    buffer_radius      = buffer_radius_hs,
+    tss_good_threshold = tss_good_threshold
+  )
+  padu_hs$idx_padu_hs %>% dplyr::select(id_pu, idx_padu_hs)
+})
+
+# Calculate PADU-RTm 
+idx_padu_rtm <- if (!is.null(industry_euc_dist_path) && !is.null(pelayaran_euc_dist_path) && !is.null(popdens_map_path) &&
+                    file.exists(industry_euc_dist_path) && file.exists(pelayaran_euc_dist_path) && file.exists(popdens_map_path)) {
+  run_timed_step("PADU-RTm", {
+    industry_euc_dist  <- load_and_validate_raster(industry_euc_dist_path)
+    pelayaran_euc_dist <- load_and_validate_raster(pelayaran_euc_dist_path)
+    popdens_rast       <- load_and_validate_raster(popdens_map_path)
+    padu_rtm <- calculate_padu_rtm(
+      idx_serasi_map     = eval_pu,
+      industry_euc_dist  = industry_euc_dist,
+      pelayaran_euc_dist = pelayaran_euc_dist,
+      popdens_rast       = popdens_rast
+    )
+    padu_rtm$idx_padu_rtm %>% dplyr::select(id_pu, idx_padu_rtm)
+  })
+} else {
+  message("PADU-RTm dilewati: layer pelayaran_euc_dist tidak tersedia pada data Batang.")
+  NULL
+}
+
+# Calculate PADU-AKS 
+idx_padu_aks <- run_timed_step("PADU-AKS", {
+  has_features <- function(path) {
+    !is.null(path) && file.exists(path) && nrow(sf::st_read(path, quiet = TRUE)) > 0L
+  }
+  facilities <- Filter(Negate(is.null), list(
+    if (!is.null(rs_euc_dist_path) && file.exists(rs_euc_dist_path)) {
+      build_facility_layer("Rumah Sakit", rs_euc_dist_path, fac_type = "raster", pu = eval_pu, max_dist = se_max_dist)
+    },
+    if (has_features(pelabuhan_vect_path)) {
+      build_facility_layer("Pelabuhan", pelabuhan_vect_path, fac_type = "vector", pu = eval_pu, max_dist = se_max_dist)
+    } else {
+      message("PADU-AKS: Pelabuhan dilewati karena file kosong (0 fitur) atau tidak ditemukan.")
+      NULL
+    },
+    if (!is.null(pasar_euc_dist_path) && file.exists(pasar_euc_dist_path)) {
+      build_facility_layer("Pasar", pasar_euc_dist_path, fac_type = "raster", pu = eval_pu, max_dist = se_max_dist)
+    },
+    if (!is.null(jalan_euc_dist_path) && file.exists(jalan_euc_dist_path)) {
+      build_facility_layer("Jalan", jalan_euc_dist_path, fac_type = "raster", pu = eval_pu, max_dist = se_max_dist)
+    }
+  ))
+  padu_aks <- calculate_padu_aks(
+    idx_serasi_map     = eval_pu,
+    facilities         = facilities,
+    id_col             = "id_pu",
+    keep_intermediates = TRUE
+  )
+  padu_aks$idx_padu_aks %>% dplyr::select(id_pu, idx_padu_aks)
+})
+
+# Calculate PADU-KB
+idx_padu_kb <- run_timed_step("PADU-KB", {
+  disaster_risk_vect <- load_and_validate_shapefile(disaster_risk_path) %>% sf::st_make_valid()
+  padu_kb <- .run_with_parallel_fallback(
+    "PADU-KB",
+    function() calculate_padu_kb(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = ki_value_col, parallel = use_parallel, workers = n_workers),
+    function() calculate_padu_kb(idx_serasi_map = eval_pu, disaster_risk_vect = disaster_risk_vect, value_col = ki_value_col, parallel = FALSE)
+  )
+  padu_kb$idx_padu_kb %>% dplyr::select(id_pu, idx_padu_kb)
+})
+
+# Calculate PADU-KE
+idx_padu_ke <- run_timed_step("PADU-KE", {
+  lulc_vect <- load_and_validate_shapefile(lulc_vect_path)
+  lulc_ref  <- lulc_vect %>%
+    sf::st_drop_geometry() %>%
+    dplyr::select(ID = !!rlang::sym(lulc_id_col), LC = !!rlang::sym(lulc_class_col)) %>%
+    dplyr::distinct(ID, LC) %>%
+    dplyr::arrange(ID)
+  matriks_padu_ke <- load_validate_matrix_table(matriks_padu_ke_path, title = "padu_ke")
+
+  lulc_adjacencies <- .run_with_parallel_fallback(
+    "PADU-KE",
+    function() calculate_lulc_adjacency(lulc_vect, eval_pu, id_col = "id_pu", class_col = lulc_id_col, parallel = use_parallel, workers = n_workers),
+    function() calculate_lulc_adjacency(lulc_vect, eval_pu, id_col = "id_pu", class_col = lulc_id_col, parallel = FALSE)
+  )
+  padu_ke <- calculate_padu_ke(
+    matriks_padu_ke  = matriks_padu_ke,
+    lulc_ref         = lulc_ref,
+    lulc_adjacencies = lulc_adjacencies,
+    idx_serasi_map   = eval_pu,
+    normalize        = ke_normalize
+  )
+  padu_ke$idx_padu_ke %>% dplyr::select(id_pu, idx_padu_ke)
+})
+
+save_timing_log(output_dir, "processing_time_log.txt")
+```
+
+## Step 4.1. Perhitungan indeks PADU kombinasi & indeks PADAN
+
+```{r run-padu-combine-and-padan}
+#| eval: false
+
+run_timed_step("PADU-Kombinasi & PADAN", {
+  padu_idx_weight <- if (is.null(padu_idx_weight_path)) NULL else load_and_validate_table(padu_idx_weight_path)
+  padu_list <- Filter(Negate(is.null), list(
+    idx_padu_ke, idx_padu_hs, idx_padu_kh,
+    idx_padu_rtm, idx_padu_aks, idx_padu_kb
+  ))
+
+  # Calculate composite value of PADU
+  idx_padu_map <- calculate_padu_index(
+    padu_list       = padu_list,
+    idx_padu_map    = eval_pu,
+    padu_idx_weight = padu_idx_weight
+  )
+
+  idx_padan_map <- idx_padu_map %>%
+    dplyr::mutate(
+      idx_padan = (alpha * idx_serasi) + ((1 - alpha) * idx_padu_final)
+    )
+
+  padan_gpkg <- file.path(output_dir, "idx_padan_overlap.gpkg")
+  padan_xlsx <- file.path(output_dir, "idx_padan_overlap.xlsx")
+
+  sf::st_write(idx_padan_map, padan_gpkg, delete_dsn = TRUE, quiet = TRUE)
+  openxlsx::write.xlsx(sf::st_drop_geometry(idx_padan_map), padan_xlsx)
+})
+
+timing_summary <- save_timing_log(output_dir, "processing_time_log.txt")
+print(timing_summary)
+
+head(sf::st_drop_geometry(idx_padan_map)[, c("id_pu", "id_rtrw", "id_rzwp3k", "RTRW", "RZWP3K",
+                                             "idx_serasi", "idx_padu_final", "idx_padan")])
+```
+
+# Step 5: Penyusunan Alternatif
+
+```{r run-penyusunan-alternatif-overlap}
+#| eval: false
+
+padan_gpkg <- file.path(output_dir, "idx_padan_overlap.gpkg")
+if (!exists("idx_padan_map"))    idx_padan_map    <- sf::st_read(padan_gpkg, quiet = TRUE)
+if (!exists("matriks_serasi"))   matriks_serasi   <- load_validate_matrix_table(matriks_serasi_path, title = "serasi")
+if (!exists("rtrw_prioritas"))   rtrw_prioritas   <- load_and_validate_table(acuan_rtrw_path)
+if (!exists("rzwp3k_prioritas")) rzwp3k_prioritas <- load_and_validate_table(acuan_rzwp3k_path)
+
+# Export alternative selection excel workbook 
+alternative_zones <- run_timed_step("Penyusunan Alternatif - Ekspor Dropdown Excel", {
+  determine_alternative_zones(
+    idx_padan_map_filter = idx_padan_map,
+    serasi_matrix        = matriks_serasi,
+    step                 = "step1",
+    n_alt                = n_alt,
+    output_dir           = output_dir,
+    file_name            = "alternative_selection.xlsx"
+  )
+})
+
+# Load the filled alternative selection excel workbook if present, otherwise use generated template
+alt_filled_path <- file.path(output_dir, "alternative_selection_filled.xlsx")
+alt_raw_path    <- file.path(output_dir, "alternative_selection.xlsx")
+alt_table <- if (file.exists(alt_filled_path)) {
+  load_and_validate_table(alt_filled_path)
+} else if (file.exists(alt_raw_path)) {
+  load_and_validate_table(alt_raw_path)
+} else {
+  alternative_zones$data
+}
+
+# Evaluate recommendations (sesuai logika mod_recommendation_overlaps.R)
+recon_map <- run_timed_step("Penyusunan Alternatif Overlap (Rekomendasi & Skor Baru)", {
+  priority_rtrw_vec <- if ("Prioritas" %in% names(rtrw_prioritas)) {
+    rtrw_prioritas$RTRW[!is.na(rtrw_prioritas$Prioritas) & rtrw_prioritas$Prioritas == 1]
+  } else character(0)
+  priority_rz_vec <- if ("Prioritas" %in% names(rzwp3k_prioritas)) {
+    rzwp3k_prioritas$RZWP3K[!is.na(rzwp3k_prioritas$Prioritas) & rzwp3k_prioritas$Prioritas == 1]
+  } else character(0)
+
+  padan_df <- sf::st_drop_geometry(idx_padan_map)
+  df <- alt_table %>%
+    dplyr::mutate(
+      id_pu          = as.integer(id_pu),
+      idx_serasi     = suppressWarnings(as.numeric(idx_serasi)),
+      idx_padu_final = padan_df$idx_padu_final[match(id_pu, padan_df$id_pu)],
+      idx_padan      = padan_df$idx_padan[match(id_pu, padan_df$id_pu)]
+    ) %>%
+    dplyr::mutate(
+      recommendation = dplyr::case_when(
+        is.na(RTRW) | is.na(RZWP3K) | is.na(idx_serasi) | is.na(idx_padu_final) ~ NA_character_,
+        RTRW   %in% priority_rtrw_vec ~ "Tetap/Koordinasi",
+        RZWP3K %in% priority_rz_vec   ~ "Ubah RTRW",
+        idx_serasi     >= threshold_serasi ~ "Koordinasi",
+        idx_padu_final >= threshold_padu   ~ "Ubah RZWP3K",
+        idx_serasi < threshold_serasi & idx_padu_final < threshold_padu ~ "Ubah RTRW",
+        TRUE ~ NA_character_
+      )
+    )
+
+  pick_alt <- function(col_name, fallback) {
+    val <- if (col_name %in% names(df)) as.character(df[[col_name]]) else rep(NA_character_, nrow(df))
+    val[is.na(val) | val %in% c("", "No alternative")] <- NA_character_
+    ifelse(!is.na(val), val, fallback)
+  }
+
+  chosen_rtrw <- if ("alt_RTRW"   %in% names(df)) pick_alt("alt_RTRW",   pick_alt("alt_RTRW_1",   as.character(df$RTRW)))   else pick_alt("alt_RTRW_1",   as.character(df$RTRW))
+  chosen_rz   <- if ("alt_RZWP3K" %in% names(df)) pick_alt("alt_RZWP3K", pick_alt("alt_RZWP3K_1", as.character(df$RZWP3K))) else pick_alt("alt_RZWP3K_1", as.character(df$RZWP3K))
+
+  df$RTRW_new <- dplyr::if_else(df$recommendation == "Ubah RTRW",   chosen_rtrw, as.character(df$RTRW),   missing = as.character(df$RTRW))
+  df$RZWP3K_new <- dplyr::if_else(df$recommendation == "Ubah RZWP3K", chosen_rz,   as.character(df$RZWP3K), missing = as.character(df$RZWP3K))
+
+  get_serasi_val <- function(c1, c2) {
+    if (is.na(c1) || is.na(c2)) return(NA_real_)
+    hit <- matriks_serasi$idx_serasi[matriks_serasi$class1 == c1 & matriks_serasi$class2 == c2]
+    if (length(hit) == 0) NA_real_ else as.numeric(hit[1])
+  }
+  df$idx_serasi_new <- purrr::map2_dbl(df$RTRW_new, df$RZWP3K_new, get_serasi_val)
+  df$idx_padan_new  <- (alpha * df$idx_serasi_new) + ((1 - alpha) * df$idx_padu_final)
+
+  join_cols <- setdiff(names(df), names(padan_df))
+  idx_padan_map %>%
+    dplyr::left_join(df[, c("id_pu", join_cols), drop = FALSE], by = "id_pu")
+})
+
+print(table(recon_map$recommendation, useNA = "ifany"))
+head(sf::st_drop_geometry(recon_map)[, c("id_pu", "RTRW", "RZWP3K", "recommendation",
+                                         "RTRW_new", "RZWP3K_new", "idx_padan", "idx_padan_new")])
+
+# Export reconcilliation selection excel table (Step 1)
+generate_reconciliation_excel(
+  recon_map        = recon_map,
+  rtrw_prioritas   = rtrw_prioritas,
+  rzwp3k_prioritas = rzwp3k_prioritas,
+  output_dir       = output_dir,
+  step             = 1,
+  file_name        = "reconcilliation_selection.xlsx",
+  matriks_serasi   = matriks_serasi,
+  narrow_options   = TRUE,
+  n_alt            = n_alt
+)
+```
+
+# Step 6: Rekonsiliasi & Integrasi Spasial Akhir
+
+```{r run-rekonsiliasi-overlap}
+#| eval: false
+
+if (!exists("rtrw_vect"))        rtrw_vect        <- load_and_validate_shapefile(rtrw_path)
+if (!exists("rzwp3k_vect"))      rzwp3k_vect      <- load_and_validate_shapefile(rzwp3k_path)
+if (!exists("matriks_serasi"))   matriks_serasi   <- load_validate_matrix_table(matriks_serasi_path, title = "serasi")
+if (!exists("rtrw_prioritas"))   rtrw_prioritas   <- load_and_validate_table(acuan_rtrw_path)
+if (!exists("rzwp3k_prioritas")) rzwp3k_prioritas <- load_and_validate_table(acuan_rzwp3k_path)
+
+recon_table_filled <- file.path(output_dir, "reconcilliation_selection.xlsx")
+recon_tbl <- load_and_validate_table(recon_table_filled) %>%
+  dplyr::mutate(id_pu = as.integer(id_pu)) %>%
+  dplyr::select(id_pu, user_decision)
+
+overlaps_map <- recon_map %>%
+  dplyr::left_join(recon_tbl, by = "id_pu")
+
+reconciled_res <- run_timed_step("Rekonsiliasi Step 1 (Overlap)", {
+  reconciliation_step1(
+    rtrw_base       = rtrw_vect,
+    rzwp3k_base     = rzwp3k_vect,
+    overlaps_map    = overlaps_map,
+    rtrw_priority   = rtrw_prioritas,
+    rzwp3k_priority = rzwp3k_prioritas,
+    matriks_serasi  = matriks_serasi,
+    alpha           = alpha
+  )
+})
+
+cat("Ringkasan status rekonsiliasi RTRW:\n")
+print(table(reconciled_res$rtrw$Reconcile))
+cat("Ringkasan status rekonsiliasi RZWP3K:\n")
+print(table(reconciled_res$rzwp3k$Reconcile))
+
+# Export the reconciled maps
+sf::st_write(reconciled_res$rtrw,   file.path(output_dir, "RTRW_reconciled.gpkg"),   append = FALSE, quiet = TRUE)
+sf::st_write(reconciled_res$rzwp3k, file.path(output_dir, "RZWP3K_reconciled.gpkg"), append = FALSE, quiet = TRUE)
+save_timing_log(output_dir, "processing_time_log.txt")
+```
+
+# Step 7. Visualisasi hasil
+
+```{r visualize-padu-padan-radial}
+#| eval: false
+
+if (!exists("idx_padan_map")) {
+  idx_padan_map <- sf::st_read(file.path(output_dir, "idx_padan_overlap.gpkg"), quiet = TRUE)
+}
+padu_idx_weight <- if (is.null(padu_idx_weight_path)) NULL else load_and_validate_table(padu_idx_weight_path)
+
+padu_radial_widget <- plot_padu_radial_widget(
+  idx_map         = idx_padan_map,
+  padu_idx_weight = padu_idx_weight,
+  alpha           = alpha,
+  id_col          = "id_pu"
+)
+
+padu_radial_widget
+```
